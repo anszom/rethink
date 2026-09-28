@@ -12,6 +12,7 @@ the second one is the model it is sold as.
 | POT_056905_WW                | LP1022FVSM, Portable Air Conditioner       | 👍 mostly working                                                                                                   |
 | RAC_056905_WW (ThinQ1)       | WH09SKN-18, DualCool IDU (QCA4002)         | 👍 mostly working                                                                                                   |
 | CST_570004_WW                | ARNU36GTNA4 / ARNU18GTQA4 ceiling cassette | 👍 mostly working                                                                                                   |
+| DUCT_626301_WW               | LVN361HV4 / LUU360HHV, Ducted AC           | 👍 basic climate control                                                                                            |
 
 ## Fridges
 
