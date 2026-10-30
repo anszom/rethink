@@ -12,6 +12,7 @@ import CST_570004_WW from './devices/CST_570004_WW'
 import WIN_056905_WW from './devices/WIN_056905_WW'
 import Dev_2REF11EIDA__4 from './devices/2REF11EIDA__4'
 import Dev_2REF11EIDG__4 from './devices/2REF11EIDG__4'
+import Dev_2REF12EICD__2 from './devices/2REF12EICD__2'
 import Dev_2REF11EBIVPC4 from './devices/2REF11EBIVPC4'
 import Dev_2REFTBDII4P_U from './devices/2REFTBDII4P_U'
 import Dev_2REF11EII__M2 from './devices/2REF11EII__M2'
@@ -45,6 +46,7 @@ import T1789EFH_F from './devices/T1789EFH_F'
 import RV13U6AM8W_D_US_WIFI from './devices/RV13U6AM8W_D_US_WIFI'
 import F3L2CYU__ from './devices/F3L2CYU__'
 import F3P2CYUBE__ from './devices/F3P2CYUBE__'
+import F3M2CYK__ from './devices/F3M2CYK__'
 import F3L7CYK5W_US_WIFI from './devices/F3L7CYK5W_US_WIFI'
 import F3P2CYVAT__ from './devices/F3P2CYVAT__'
 import F3P3CYK2_ from './devices/F3P3CYK2_'
@@ -65,6 +67,7 @@ import S5MPC from './devices/S5MPC'
 import Dev_1WPD6CMIDR__3 from './devices/1WPD6CMIDR__3'
 import WFV474PGV from './devices/WFV474PGV'
 import WLREL6323S from './devices/WLREL6323S'
+import WLRGL5825F from './devices/WLRGL5825F'
 import D0211 from './devices/D0211'
 import D2201 from './devices/D2201'
 import { Device as T1Device } from './thinq1/device'
@@ -94,6 +97,7 @@ const t2deviceTypes: Record<string, T2Factory> = {
     D30,
     '2REF11EIDA__4': Dev_2REF11EIDA__4,
     '2REF11EIDG__4': Dev_2REF11EIDG__4,
+    '2REF12EICD__2': Dev_2REF12EICD__2,
     '2REF11EBIVPC4': Dev_2REF11EBIVPC4,
     '2REFTBDII4P_U': Dev_2REFTBDII4P_U,
     '2REF11EII__M2': Dev_2REF11EII__M2,
@@ -129,6 +133,7 @@ const t2deviceTypes: Record<string, T2Factory> = {
     F3P2CYVAT__, // WM3600HWA front-load washer
     F3L2CYU__, // LG front-load washer
     F3P2CYUBE__, // LG WM4000HWA front-load washer — same AABB family as F3L2CYU__, longer (44-byte) record
+    F3M2CYK__, // LG F3M2CYU2B front-load washer (43-byte record, deviceType 201)
     F3L7CYK5W_US_WIFI, // LG front-load washer, same record layout as F3L2CYU__ but a different course table and two extra option bits
     F3P3CYK2_, // LG WM4200HBA front-load washer, 44-byte AABB records
     RV13B6BSD_D_US_WIFI, // LG electric dryer
@@ -146,6 +151,7 @@ const t2deviceTypes: Record<string, T2Factory> = {
     '1WPD6CMIDR__3': Dev_1WPD6CMIDR__3, // LG WD722RH water purifier
     WFV474PGV, // LG double oven/range
     WLREL6323S, // LG LREL6323S single-oven electric range
+    WLRGL5825F, // LG LRGL5825F gas range
     D0211, // LG ThinQ dishwasher (deviceType 204), DB365TXS / DBC435TSL.AASQEIS
     RC90U2_WW, // LG RC9DN9029 heat pump dryer (EU), same AABB dialect as the two dryers above but with the 25-byte EU record layout
 
