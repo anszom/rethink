@@ -158,7 +158,8 @@ export default class ACDevice extends TLVDevice {
     }
 
     isCapsResponse(tlvArray: TLV.TLV[]) {
-        return tlvArray.some(({ t }) => t === T.CAPS_EEPROM_CHECKSUM)
+        /* eeprom checksum, or firmware version: some units (S3NW18TZXBA) don't report the checksum */
+        return tlvArray.some(({ t }) => t === T.CAPS_EEPROM_CHECKSUM || t == T.CAPS_FIRMWARE_VERSION)
     }
 
     isValuesResponse(tlvArray: TLV.TLV[]) {
