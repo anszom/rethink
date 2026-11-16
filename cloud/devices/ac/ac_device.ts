@@ -26,8 +26,9 @@ import { windowDetection } from './features/window_detection'
 import { beep } from './features/beep'
 import { goodsleep } from './features/goodsleep'
 import { energySaver } from './features/energy_saver'
+import { aiMode } from './features/ai_mode'
 
-const { COOL, DRY, HEAT, AUTO, FAN, PURIFY_ONLY, ENERGY_SAVING } = OP_MODES
+const { COOL, DRY, HEAT, AUTO, AI, FAN, PURIFY_ONLY, ENERGY_SAVING } = OP_MODES
 
 export type ACProfile = {
     /** setpoint step, °C */
@@ -63,6 +64,7 @@ export type ACFeature = (dev: ACDevice, config: DeviceDiscovery) => void
 // exposed: it needs the human detecting (radar) sensor, which units like the H09S1DA (modelJSON
 // support.vision = NON) lack, although they accept and report the values.
 const DEFAULT_FEATURES: ACFeature[] = [
+    aiMode,
     energySaver,
     swing,
     jet,
@@ -187,7 +189,8 @@ export default class ACDevice extends TLVDevice {
                 climate: {
                     ...climateComponent({
                         topicPrefix: '$this/climate-',
-                        // the advertised modes that have an HA mode; AI, AIRCLEAN and ENERGY_SAVING have none
+                        // the advertised modes that have an HA mode. AIRCLEAN has none; ENERGY_SAVING shows as cool
+                        // and AI as auto, see features/energy_saver.ts and features/ai_mode.ts
                         modes: ['off', ...MODES.options.filter((mode) => this.caps.modes.includes(MODES.unmap(mode)!))],
                         // the advertised fan speeds that FAN_MODES has an entry for. LOW_MID and MID_HIGH
                         // are listed whenever advertised, although the ThinQ app has been seen hiding them
@@ -342,9 +345,12 @@ export default class ACDevice extends TLVDevice {
         let increaseQueryInterval = false
         if (this.getPowerTLV() === 0) {
             action = 'off'
-        } else if ((modeTLV === COOL || modeTLV === DRY || modeTLV === HEAT || modeTLV === AUTO) && !iduRunning) {
+        } else if (
+            (modeTLV === COOL || modeTLV === DRY || modeTLV === HEAT || modeTLV === AUTO || modeTLV === AI) &&
+            !iduRunning
+        ) {
             action = 'idle'
-        } else if (modeTLV === AUTO) {
+        } else if (modeTLV === AUTO || modeTLV === AI) {
             // TODO: figure out how to detect the actual running mode in Auto
             // For now, clear the reported action.
             action = 'None'

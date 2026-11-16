@@ -413,11 +413,11 @@ describe('RAC_056905_WW DC12RT (fw 0x690409)', () => {
 })
 
 describe('RAC_056905_WW capabilities', () => {
-    // #340/#349: cool, dry, fan and AI (which has no HA mode)
+    // #340/#349: cool, dry, fan and AI, shown as auto
     test('modes follow 0x2c1, cool-only unit', (t) => {
         const caps = withCaps(DC12RT_CAPS_RESPONSE_HEX, { 0x2c1: 15 })
         const { components, dev } = buildReadyDevice(t, caps, DC12RT_QUERY_RESPONSE_HEX)
-        assert.deepEqual(components.climate.modes, ['off', 'cool', 'dry', 'fan_only'])
+        assert.deepEqual(components.climate.modes, ['off', 'cool', 'dry', 'fan_only', 'auto'])
         dev.drop()
     })
 

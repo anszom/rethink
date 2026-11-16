@@ -308,6 +308,23 @@ describe(MODEL_ID, () => {
         dev.drop()
     })
 
+    test('HA write climate-mode=auto sends Auto (6), with the setpoint, to a unit that offers it', (t) => {
+        const { thinq, dev, ha } = buildReadyDevice(t)
+        dev.raw_clip_state[0x1fa] = 3
+        dev.raw_clip_state[0x1fe] = 42
+
+        ha.setProperty(DEVICE_ID, 'climate', 'mode_command', 'auto')
+
+        assert.equal(thinq.outbox.length, 1)
+        const w = Object.fromEntries(
+            TLV.parse(thinq.outbox[0]!.subarray(11, thinq.outbox[0]!.length - 2)).map(({ t, v }) => [t, v]),
+        )
+        assert.equal(w[0x1f9], 6)
+        assert.equal(w[0x1fe], 42)
+
+        dev.drop()
+    })
+
     test('HA write climate-mode=off triggers power=OFF instead of mode write', (t) => {
         const { thinq, dev, ha } = buildReadyDevice(t)
         dev.raw_clip_state[0x1f7] = 1
