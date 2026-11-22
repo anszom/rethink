@@ -29,12 +29,14 @@ const ACTIONS = Enum.of({
     heating: 4,
 })
 
+// Labels follow LG's airState.windStrength names (2 LOW, 3 LOW_MID, 4 MID, 5 MID_HIGH, 6 HIGH). 8 is
+// NATURE in the modelJSON, shown as "Auto" by the ThinQ app.
 export const FAN_MODES = Enum.of({
-    'very low': 2,
-    low: 3,
+    low: 2,
+    'low-medium': 3,
     medium: 4,
-    high: 5,
-    'very high': 6,
+    'medium-high': 5,
+    high: 6,
     auto: 8,
 })
 
@@ -403,7 +405,7 @@ export default class Device extends TLVDevice {
                     min_temp: this.tempLimit(Math.min, [0x2e1, 0x2e3, 0x2eb]) ?? 18,
                     max_temp: this.tempLimit(Math.max, [0x2e2, 0x2e4, 0x2ec]) ?? 30,
                     /* TODO: get from 0x2c2 */
-                    fan_modes: ['auto', 'very low', 'low', 'medium', 'high', 'very high'],
+                    fan_modes: FAN_MODES.options,
                     /* TODO: get allowed op modes from 0x2c1 */
                 } satisfies ClimateComponent,
             },
