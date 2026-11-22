@@ -4,6 +4,7 @@ import DUT from '@/cloud/devices/RAC_056905_WW'
 import type { Metadata } from '@/cloud/thinq'
 import { MockHAConnection, MockThinq2Device, buf, hex } from '@/tests/helpers/mocks'
 import { enableMockTimers, tickMockTimers } from '@/tests/helpers/timers'
+import { assertSnapshot } from '@/tests/helpers/snapshot'
 
 const DEVICE_ID = 'test-id'
 const MODEL_ID = 'RAC_056905_WW'
@@ -266,6 +267,29 @@ describe(MODEL_ID, () => {
         const { ha, thinq, dev } = buildReadyDevice(t)
         thinq.emit('data', buf(POWER_223_NOTIFY_HEX))
         assert.equal(ha.getProperty(DEVICE_ID, 'energy_current', 'state'), 163) // 223 - 60
+        dev.drop()
+    })
+
+    // The whole published discovery config and the properties after the values reply. Any change
+    // to these must be deliberate: refresh with UPDATE_SNAPSHOTS=1 and review the diff.
+    test('HA snapshot', async (t) => {
+        const { ha, thinq, dev } = buildReadyDevice(t)
+        thinq.emit('data', buf(QUERY_RESPONSE_HEX))
+        await assertSnapshot(new URL('snapshots/RAC_056905_WW.json', import.meta.url), ha.devices[DEVICE_ID])
+        dev.drop()
+    })
+
+    test('HA snapshot, S4NW12JA31A with the display light', async (t) => {
+        enableMockTimers(t)
+        const { ha, thinq, dev } = makeDevice()
+        thinq.emit('data', buf(DISPLAY_CAPS_RESPONSE_HEX))
+        thinq.emit('data', buf(DISPLAY_OFF_QUERY_RESPONSE_HEX))
+        tickMockTimers(t, 6000)
+        thinq.emit('data', buf(DISPLAY_OFF_QUERY_RESPONSE_HEX))
+        await assertSnapshot(
+            new URL('snapshots/RAC_056905_WW.S4NW12JA31A.json', import.meta.url),
+            ha.devices[DEVICE_ID],
+        )
         dev.drop()
     })
 })

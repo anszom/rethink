@@ -5,6 +5,7 @@ import type { Metadata } from '@/cloud/thinq'
 import * as TLV from '@/util/tlv'
 import { MockHAConnection, MockThinq2Device, buf, hex } from '@/tests/helpers/mocks'
 import { enableMockTimers, tickMockTimers } from '@/tests/helpers/timers'
+import { assertSnapshot } from '@/tests/helpers/snapshot'
 
 const DEVICE_ID = 'test-id'
 const META: Metadata = { modelId: 'RAC_056905_WW', modelName: 'TEST', swVersion: '1.0' }
@@ -358,6 +359,22 @@ describe('RAC_056905_WW DC12RT (fw 0x690409)', () => {
         ])
             assert.equal(components[name], undefined, name)
 
+        dev.drop()
+    })
+})
+
+// The whole published discovery config and the properties after the values reply. Any change to
+// these must be deliberate: refresh with UPDATE_SNAPSHOTS=1 and review the diff.
+describe('RAC_056905_WW HA snapshots', () => {
+    test('H09S1D', async (t) => {
+        const { ha, dev } = buildReadyDevice(t, H09S1D_CAPS_RESPONSE_HEX, H09S1D_QUERY_RESPONSE_HEX)
+        await assertSnapshot(new URL('snapshots/RAC_056905_WW.H09S1D.json', import.meta.url), ha.devices[DEVICE_ID])
+        dev.drop()
+    })
+
+    test('DC12RT', async (t) => {
+        const { ha, dev } = buildReadyDevice(t, DC12RT_CAPS_RESPONSE_HEX, DC12RT_QUERY_RESPONSE_HEX)
+        await assertSnapshot(new URL('snapshots/RAC_056905_WW.DC12RT.json', import.meta.url), ha.devices[DEVICE_ID])
         dev.drop()
     })
 })
