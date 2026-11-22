@@ -4,9 +4,19 @@ import { ClimateComponent, ComponentInfo, DeviceDiscovery, tombstone, type Conne
 import { type Metadata } from '../thinq'
 import { allowExtendedType } from '@/util/casting'
 import * as TLV from '@/util/tlv'
-import { racAirTemp, racPipeTemp } from '@/util/ac_tables'
+import { racAirTemp, racPipeTemp } from './ac/ac_tables'
 import HADevice from './base'
-import { Enum } from '@/util/enum'
+import {
+    ACTIONS,
+    AUTODRY_FAN_MODES,
+    ENERGY_LIMITS,
+    FAN_MODES,
+    MODES,
+    OP_MODES,
+    SWING_H_MODES,
+    SWING_MODES,
+} from './ac/enums'
+import * as T from './ac/tags'
 import {
     addConfigSwitchField,
     addOptionalSensorField,
@@ -17,97 +27,9 @@ import {
 } from './ac/tlv_entities'
 import { FeatureDescriptions, StateGate, type Requirement } from './feature_info'
 
-// exported for the benefit of RAC_056905_WW_T1
-export const MODES = Enum.of({
-    cool: 0,
-    dry: 1,
-    fan_only: 2,
-    heat: 4,
-    auto: 6,
-})
+const { COOL, DRY, FAN, HEAT, AUTO, PURIFY_ONLY } = OP_MODES
 
-/**
- * HA's `climate` action vocabulary, keyed by the same TLV mode codes as MODES — but it is not MODES:
- * HA calls the action 'cooling' where it calls the mode 'cool'. Mode 6 (auto) is absent because the
- * running sub-mode cannot be read out of the unit; see updateClimateAction.
- */
-const ACTIONS = Enum.of({
-    cooling: 0,
-    drying: 1,
-    fan: 2,
-    heating: 4,
-})
-
-// Labels follow LG's airState.windStrength names (2 LOW, 3 LOW_MID, 4 MID, 5 MID_HIGH, 6 HIGH). 8 is
-// NATURE in the modelJSON, shown as "Auto" by the ThinQ app.
-export const FAN_MODES = Enum.of({
-    low: 2,
-    'low-medium': 3,
-    medium: 4,
-    'medium-high': 5,
-    high: 6,
-    auto: 8,
-})
-
-// Entry form rather than Enum.of: this order is the order HA lists the swing modes in, and an object
-// literal would sort the numbered ones ahead of 'on'/'off'.
-export const SWING_MODES = new Enum([
-    ['1', 1],
-    ['2', 2],
-    ['3', 3],
-    ['4', 4],
-    ['5', 5],
-    ['6', 6],
-    ['on', 100],
-    ['off', 0],
-])
-
-export const SWING_H_MODES = new Enum([
-    ['1', 1],
-    ['2', 2],
-    ['3', 3],
-    ['4', 4],
-    ['5', 5],
-    ['1-3', 13],
-    ['3-5', 35],
-    ['on', 100],
-    ['off', 0],
-])
-
-/*
- * Mode reported by units with AC_RAC_AIRCLEAN_ONLY (0x2d2 bit 5, e.g. H09S1DA) after "Air Purify" is
- * started from off (remote: Mode 3 s, or 0x20f=1 written while off). It behaves like Fan mode with air
- * purify on - same fan speed, compressor off, same power - so it is shown as fan_only. The opMode 5
- * listed in the modelJSON is ignored by these units.
- */
-const MODE_PURIFY_ONLY = 46
-
-// 0x2d3 (modelJSON support.reserve) capability bits
-const ONOFF_TIMER = 0x4
-const TIMEBS_ONOFF = 0x10
-const SLEEP_TIMER_12H = 0x4000
-
-// 0x2d5 (modelJSON support.accumMode) capability bits
-const MOMENTARY_INOUTDOOR = 0x2
-const MOMENTARY_OUTDOOR = 0x4
-
-// 0x20d on units with ACTIVE_ENERGY_CONTROL (0x34f bit 10): power limit in percent, 0 = off.
-// On other units the same tag is the boolean "energy saving".
-export const ENERGY_LIMITS = Enum.of({
-    off: 0,
-    '80%': 80,
-    '60%': 60,
-    '40%': 40,
-})
-
-// 0x1f2 auto dry fan speed, same codes as 0x1fa. The supported subset is advertised in 0x192.
-export const AUTODRY_FAN_MODES = Enum.of({
-    low: 2,
-    medium: 4,
-    high: 6,
-})
-
-// 0x21f is not shown in the official ThinQ app and is present on multiple RAC
+// DISPLAY_LIGHT (0x21f) is not shown in the official ThinQ app and is present on multiple RAC
 // variants, but its polarity and writability differ between indoor units. Only
 // expose it for hardware revisions verified to both report and accept the value
 // with this polarity.
@@ -162,8 +84,8 @@ export default class Device extends TLVDevice {
     // entities that need the AC on, or in some modes
     modeGate = new StateGate<ModeState>(this, () => {
         if (!this.getPowerTLV()) return 'off'
-        // MODE_PURIFY_ONLY counts as fan mode
-        return this.getModeTLV() === MODE_PURIFY_ONLY ? 2 : this.getModeTLV()
+        // PURIFY_ONLY counts as fan mode
+        return this.getModeTLV() === PURIFY_ONLY ? FAN : this.getModeTLV()
     })
 
     constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata) {
@@ -239,13 +161,11 @@ export default class Device extends TLVDevice {
     }
 
     isCapsResponse(tlvArray: TLV.TLV[]) {
-        /* eeprom checksum */
-        return tlvArray.some(({ t, v }) => t === 0x2da)
+        return tlvArray.some(({ t, v }) => t === T.CAPS_EEPROM_CHECKSUM)
     }
 
     isValuesResponse(tlvArray: TLV.TLV[]) {
-        /* power */
-        return tlvArray.length >= 10 && tlvArray.some(({ t, v }) => t === 0x1f7)
+        return tlvArray.length >= 10 && tlvArray.some(({ t, v }) => t === T.POWER)
     }
 
     valuesReceived() {
@@ -259,7 +179,7 @@ export default class Device extends TLVDevice {
         this.tlvBlacklistDisableTimer = setTimeout(() => {
             this.tlvBlacklistDisableTimer = undefined
 
-            if (!(this.raw_clip_state[0x2f1] & 1 || this.raw_clip_state[0x2f1] & 0x200)) {
+            if (!(this.raw_clip_state[T.CAPS_MFILTER] & (T.MFILTER_1 | T.MFILTER_200))) {
                 // no mFilter, check basic filter management support
                 this.initProbeForFilter()
             } else {
@@ -349,12 +269,12 @@ export default class Device extends TLVDevice {
         let increaseQueryInterval = false
         if (this.getPowerTLV() === 0) {
             action = 'off'
-        } else if ((modeTLV === 0 || modeTLV === 1 || modeTLV === 4 || modeTLV === 6) && !iduRunning) {
+        } else if (([COOL, DRY, HEAT, AUTO] as number[]).includes(modeTLV) && !iduRunning) {
             action = 'idle'
-        } else if (modeTLV === MODE_PURIFY_ONLY) {
+        } else if (modeTLV === PURIFY_ONLY) {
             // fan and purifier only, the compressor is off
             action = 'fan'
-        } else if (modeTLV === 6) {
+        } else if (modeTLV === AUTO) {
             // TODO: figure out how to detect the actual running mode in Auto
             // For now, clear the reported action.
             action = 'None'
@@ -401,19 +321,19 @@ export default class Device extends TLVDevice {
     }
 
     getPowerTLV() {
-        return this.raw_clip_state[0x1f7]
+        return this.raw_clip_state[T.POWER]
     }
 
     getModeTLV() {
-        return this.raw_clip_state[0x1f9]
+        return this.raw_clip_state[T.OP_MODE]
     }
 
     getIDUActionRunningTLVNum() {
-        if (this.raw_clip_state[0x189] != null) {
-            return 0x189 // IDUThermoOnOff
+        if (this.raw_clip_state[T.IDU_THERMO_ON] != null) {
+            return T.IDU_THERMO_ON
         }
-        if (this.raw_clip_state[0x6c] != null) {
-            return 0x6c
+        if (this.raw_clip_state[T.IDU_RUNNING_ALT] != null) {
+            return T.IDU_RUNNING_ALT
         }
 
         return undefined
@@ -432,17 +352,21 @@ export default class Device extends TLVDevice {
                     /* TODO: detect 0.5 C vs 1 C step */
                     temp_step: 0.5,
                     precision: 0.5,
-                    min_temp: tempLimit(this, Math.min, [0x2e1, 0x2e3, 0x2eb]) ?? 18,
-                    max_temp: tempLimit(this, Math.max, [0x2e2, 0x2e4, 0x2ec]) ?? 30,
-                    /* TODO: get from 0x2c2 */
+                    min_temp:
+                        tempLimit(this, Math.min, [T.CAPS_TEMP_MIN_COOL, T.CAPS_TEMP_MIN_HEAT, T.CAPS_TEMP_MIN_2EB]) ??
+                        18,
+                    max_temp:
+                        tempLimit(this, Math.max, [T.CAPS_TEMP_MAX_COOL, T.CAPS_TEMP_MAX_HEAT, T.CAPS_TEMP_MAX_2EC]) ??
+                        30,
+                    /* TODO: get from CAPS_FAN_MODES */
                     fan_modes: FAN_MODES.options,
-                    /* TODO: get allowed op modes from 0x2c1 */
+                    /* TODO: get allowed op modes from CAPS_OP_MODES */
                 } satisfies ClimateComponent,
             },
         })
 
         this.addField(config, {
-            id: 0x1fd,
+            id: T.TEMP_CURRENT,
             name: 'current_temperature',
             comp: 'climate',
             state_topic: 'topic',
@@ -450,13 +374,13 @@ export default class Device extends TLVDevice {
             read_xform: (raw) => raw / 2,
         })
         this.addField(config, {
-            id: 0x1f7,
+            id: T.POWER,
             name: 'power',
             comp: 'climate',
             readable: false,
             write_xform: (val) => (val === 'ON' ? 1 : 0),
-            /*  0x1f7 is not necessary for ON but does not seem to hurt either */
-            write_attach: (raw) => (raw ? [0x1f9, 0x1fa, 0x1fe] : []),
+            /*  POWER is not necessary for ON but does not seem to hurt either */
+            write_attach: (raw) => (raw ? [T.OP_MODE, T.WIND_STRENGTH, T.TEMP_TARGET] : []),
             read_xform: (raw) => (raw ? 'ON' : 'OFF'),
             read_callback: (val) => {
                 /*
@@ -466,7 +390,7 @@ export default class Device extends TLVDevice {
                  * call mode change hooks since mode will switch between 'off'
                  * and the actual set mode.
                  */
-                this.processKeyValue(0x1f9, this.raw_clip_state[0x1f9])
+                this.processKeyValue(T.OP_MODE, this.raw_clip_state[T.OP_MODE])
 
                 /*
                  * Call these hooks only after updating 'mode' in case
@@ -481,55 +405,56 @@ export default class Device extends TLVDevice {
         })
 
         this.addField(config, {
-            id: 0x1f9,
+            id: T.OP_MODE,
             name: 'mode',
             comp: 'climate',
             read_xform: (raw) => {
                 if (this.getPowerTLV() === 0) return 'off'
                 // behaves like fan mode with air purify on
-                if (raw === MODE_PURIFY_ONLY) return 'fan_only'
+                if (raw === PURIFY_ONLY) return 'fan_only'
                 return MODES.map(raw)
             },
             read_callback: (val) => {
                 if (typeof val !== 'string') return true
-                // fan <-> MODE_PURIFY_ONLY is not a change here; nothing needs to tell them apart
+                // fan <-> PURIFY_ONLY is not a change here; nothing needs to tell them apart
                 if (this.modePrev !== val) for (const hook of this.modeChangeHooks) hook()
                 this.modePrev = val
                 return true
             },
             write_xform: (val) => {
                 if (val === 'off') {
-                    // Call function power (0x1f7) with value OFF
+                    // Call function power with value OFF
                     this.setProperty('climate-power', 'OFF')
                     return null
                 }
                 return MODES.unmap(val)
             },
-            write_attach: [0x1fa, 0x1fe],
+            write_attach: [T.WIND_STRENGTH, T.TEMP_TARGET],
         })
 
         this.addField(config, {
-            id: 0x1fa,
+            id: T.WIND_STRENGTH,
             name: 'fan_mode',
             comp: 'climate',
             read_xform: (raw) => FAN_MODES.map(raw),
             write_xform: (val) => FAN_MODES.unmap(val),
-            write_attach: [0x1f9, 0x1fe],
+            write_attach: [T.OP_MODE, T.TEMP_TARGET],
         })
 
         this.addField(config, {
-            id: 0x1fe,
+            id: T.TEMP_TARGET,
             name: 'temperature',
             comp: 'climate',
             read_xform: (raw) => raw / 2,
             write_xform: (val) => Math.round(Number(val) * 2),
-            write_attach: [0x1f9, 0x1fa],
+            write_attach: [T.OP_MODE, T.WIND_STRENGTH],
         })
 
-        if (this.raw_clip_state[0x2cd] & 4) {
+        const subMode = this.raw_clip_state[T.CAPS_RAC_SUBMODE]
+        if (subMode & T.RAC_SUBMODE_SWING_V) {
             config['components']['climate']['swing_modes'] = SWING_MODES.options
             this.addField(config, {
-                id: 0x321,
+                id: T.SWING_V,
                 name: 'swing_mode',
                 comp: 'climate',
                 read_xform: (raw) => SWING_MODES.map(raw),
@@ -537,10 +462,10 @@ export default class Device extends TLVDevice {
             })
         }
 
-        if (this.raw_clip_state[0x2cd] & 8) {
+        if (subMode & T.RAC_SUBMODE_SWING_H) {
             config['components']['climate']['swing_horizontal_modes'] = SWING_H_MODES.options
             this.addField(config, {
-                id: 0x322,
+                id: T.SWING_H,
                 name: 'swing_horizontal_mode',
                 comp: 'climate',
                 read_xform: (raw) => SWING_H_MODES.map(raw),
@@ -548,11 +473,11 @@ export default class Device extends TLVDevice {
             })
         }
 
-        addOptionalSensorField(this, config, 0x221, 'error', 'Error code', 'mdi:alert')
+        addOptionalSensorField(this, config, T.ERROR_CODE, 'error', 'Error code', 'mdi:alert')
         addOptionalSensorField(
             this,
             config,
-            0x32e,
+            T.CAPACITY,
             'capacity',
             'Capacity nominal',
             undefined,
@@ -574,7 +499,7 @@ export default class Device extends TLVDevice {
          * IDU connected to the same ODU always reports correct EEV values.
          * None of tested IDUs seem to usually notify by itself when this value changes.
          */
-        addOptionalSensorField(this, config, 0x330, 'eev', 'EEV opening', 'mdi:valve', {
+        addOptionalSensorField(this, config, T.EEV, 'eev', 'EEV opening', 'mdi:valve', {
             state_class: 'measurement',
             suggested_display_precision: 0,
         })
@@ -590,7 +515,7 @@ export default class Device extends TLVDevice {
         addOptionalSensorTempField(
             this,
             config,
-            0x2f9,
+            T.PIPE_IN_TEMP,
             'pipeintemp',
             'Pipe liquid temperature',
             'mdi:pipe',
@@ -599,7 +524,7 @@ export default class Device extends TLVDevice {
         addOptionalSensorTempField(
             this,
             config,
-            0x2fa,
+            T.PIPE_OUT_TEMP,
             'pipeouttemp',
             'Pipe gas temperature',
             'mdi:pipe',
@@ -609,7 +534,7 @@ export default class Device extends TLVDevice {
         addOptionalSensorTempField(
             this,
             config,
-            [0x7a, 0x32c],
+            T.ODU_HEX_TEMP,
             'oduhextemp',
             'ODU HEX temperature', // "HEX" = "heat exchanger"
             'mdi:heating-coil',
@@ -618,7 +543,7 @@ export default class Device extends TLVDevice {
         addOptionalSensorTempField(
             this,
             config,
-            0x332,
+            T.ODU_AIR_TEMP,
             'oduairtemp',
             'ODU air temperature',
             'mdi:thermometer-lines',
@@ -639,7 +564,7 @@ export default class Device extends TLVDevice {
         addOptionalSensorField(
             this,
             config,
-            0x331,
+            T.FAN_RPM,
             'fanrpm',
             'Fan RPM',
             'mdi:fan',
@@ -651,10 +576,11 @@ export default class Device extends TLVDevice {
             (raw) => raw * 10,
         )
 
-        if (this.raw_clip_state[0x2cc] & 1) {
+        const racMode = this.raw_clip_state[T.CAPS_RAC_MODE]
+        if (racMode & T.RAC_MODE_AIRCLEAN) {
             this.addModeDependentConfigSwitchField(
                 config,
-                0x20f,
+                T.AIRCLEAN,
                 'airclean',
                 /* Same desc as in lg_thinq */
                 'Air purify',
@@ -663,62 +589,61 @@ export default class Device extends TLVDevice {
             )
         }
 
-        const jetCool: boolean = !!(this.raw_clip_state[0x2cd] & 1)
-        const jetHeat: boolean = !!(this.raw_clip_state[0x2cd] & 2)
+        const jetCool: boolean = !!(subMode & T.RAC_SUBMODE_JET_COOL)
+        const jetHeat: boolean = !!(subMode & T.RAC_SUBMODE_JET_HEAT)
         if (jetCool || jetHeat) {
-            this.addJetField(config, 0x323, 'jet', 'Jet', 'mdi:wind-power', jetCool, jetHeat)
+            this.addJetField(config, T.JET, 'jet', 'Jet', 'mdi:wind-power', jetCool, jetHeat)
         }
 
-        if (this.raw_clip_state[0x2d3] & 1) {
+        const reserve = this.raw_clip_state[T.CAPS_RESERVE]
+        if (reserve & T.RESERVE_SLEEP_TIMER) {
             // 15h - displayed in hex as "FH"
-            addTimerField(this, config, 0x21a, 'sleeptimer', 'Sleep timer', 'mdi:bed-clock', 15)
+            addTimerField(this, config, T.SLEEP_TIMER, 'sleeptimer', 'Sleep timer', 'mdi:bed-clock', 15)
         }
 
-        // ONOFF_TIMER (bit 2), or TIMEBS_ONOFF (bit 4): units advertising the latter (H09S1D) accept
-        // the same relative timers
-        if (this.raw_clip_state[0x2d3] & (ONOFF_TIMER | TIMEBS_ONOFF)) {
-            addTimerField(this, config, 0x21c, 'starttimer', 'Turn-on timer', 'mdi:timer-play', 24)
-            addTimerField(this, config, 0x21b, 'stoptimer', 'Turn-off timer', 'mdi:timer-stop', 24)
+        // ONOFF_TIMER, or TIMEBS_ONOFF: units advertising the latter (H09S1D) accept the same relative timers
+        if (reserve & (T.RESERVE_ONOFF_TIMER | T.RESERVE_TIMEBS_ONOFF)) {
+            addTimerField(this, config, T.START_TIMER, 'starttimer', 'Turn-on timer', 'mdi:timer-play', 24)
+            addTimerField(this, config, T.STOP_TIMER, 'stoptimer', 'Turn-off timer', 'mdi:timer-stop', 24)
         }
 
-        if (this.raw_clip_state[0x2cc] & 2) {
+        if (racMode & T.RAC_MODE_ENERGY_SAVE) {
             // Can be enabled only when running in the cooling mode
             this.addModeDependentConfigSwitchField(
                 config,
-                0x20d,
+                T.ENERGY_SAVE,
                 'energysave',
                 'Energy saving',
                 'mdi:flower',
                 'energySave',
-                (mode) => mode === 0,
+                (mode) => mode === COOL,
             )
         }
 
-        // AIAUTODRY (0x350 bit 4): 0x20e is the user setting (0=off, 255=on), not a status
-        const autoDrySetting = !!(this.raw_clip_state[0x350] & 0x10)
+        // AIAUTODRY: AUTODRY is the user setting (0=off, 255=on), not a status
+        const autoDrySetting = !!(this.raw_clip_state[T.CAPS_RAC_MODE_EXT2] & T.RAC_MODE_EXT2_AIAUTODRY)
 
-        if (this.raw_clip_state[0x2cc] & 4 && autoDrySetting) {
+        if (racMode & T.RAC_MODE_AUTODRY && autoDrySetting) {
             config['components']['autodry'] = tombstone('binary_sensor')
-            addConfigSwitchField(this, config, 0x20e, 'autodrysetting', 'Auto dry', 'mdi:hair-dryer', 255)
+            addConfigSwitchField(this, config, T.AUTODRY, 'autodrysetting', 'Auto dry', 'mdi:hair-dryer', 255)
 
             addOptionalSensorField(
                 this,
                 config,
-                0x225,
+                T.AUTODRY_REMAIN,
                 'autodryremain',
                 'Auto dry remaining',
                 'mdi:hair-dryer-outline',
                 { unit_of_measurement: '%', suggested_display_precision: 0 },
             )
 
-            if (this.raw_clip_state[0x192]) {
-                const supported = AUTODRY_FAN_MODES.options.filter(
-                    (opt) => this.raw_clip_state[0x192] & (1 << AUTODRY_FAN_MODES.unmap(opt)!),
-                )
+            const fans = this.raw_clip_state[T.CAPS_AUTODRY_FAN_MODES]
+            if (fans) {
+                const supported = AUTODRY_FAN_MODES.options.filter((opt) => fans & (1 << AUTODRY_FAN_MODES.unmap(opt)!))
                 addSelectField(
                     this,
                     config,
-                    0x1f2,
+                    T.AUTODRY_FAN,
                     'autodryfan',
                     'Auto dry fan',
                     'mdi:fan',
@@ -726,7 +651,7 @@ export default class Device extends TLVDevice {
                     AUTODRY_FAN_MODES,
                 )
             }
-        } else if (this.raw_clip_state[0x2cc] & 4) {
+        } else if (racMode & T.RAC_MODE_AUTODRY) {
             const compADry = {
                 platform: 'binary_sensor',
                 unique_id: '$deviceid-autodry',
@@ -747,7 +672,7 @@ export default class Device extends TLVDevice {
             config['components']['autodryremain'] = compADryRem
 
             this.addField(config, {
-                id: 0x20e,
+                id: T.AUTODRY,
                 name: '',
                 comp: 'autodry',
                 writable: false,
@@ -755,7 +680,7 @@ export default class Device extends TLVDevice {
             })
 
             this.addField(config, {
-                id: 0x225,
+                id: T.AUTODRY_REMAIN,
                 name: '',
                 comp: 'autodryremain',
                 writable: false,
@@ -782,17 +707,18 @@ export default class Device extends TLVDevice {
             this.updateClimateAction()
         })
 
-        // 0x2d6 bit 1 = BRIGHTNESS_CONTROL; bit 15 = RAC_88_DISPLAY_CONTROL, the only display bit of the
-        // H09S1DA, which also uses the inverted polarity (0 = on). If other bit 15 units turn out to behave
-        // the same, they may not need the allowlist.
+        // RAC_88_DISPLAY_CONTROL is the only display bit of the H09S1DA, which also uses the inverted
+        // polarity (0 = on). If other units with it turn out to behave the same, they may not need the allowlist.
+        const checksum = this.raw_clip_state[T.CAPS_EEPROM_CHECKSUM]
         const displayLightSupported =
-            !!(this.raw_clip_state[0x2d6] & 0x8002) && DISPLAY_LIGHT_EEPROM_CHECKSUMS.has(this.raw_clip_state[0x2da])
+            !!(this.raw_clip_state[T.CAPS_DISPLAY] & (T.DISPLAY_BRIGHTNESS_CONTROL | T.DISPLAY_RAC_88_CONTROL)) &&
+            DISPLAY_LIGHT_EEPROM_CHECKSUMS.has(checksum)
         if (displayLightSupported) {
-            const on = DISPLAY_LIGHT_EEPROM_CHECKSUMS.get(this.raw_clip_state[0x2da])!
+            const on = DISPLAY_LIGHT_EEPROM_CHECKSUMS.get(checksum)!
             addConfigSwitchField(
                 this,
                 config,
-                0x21f,
+                T.DISPLAY_LIGHT,
                 'displaylight',
                 'Display light',
                 'mdi:lightbulb-outline',
@@ -862,10 +788,10 @@ export default class Device extends TLVDevice {
             }
         }
 
-        // accumMode (0x2d5) is what makes the ThinQ app show its energy widgets; units with a MOMENTARY mode
-        // report their power in 0x2b3 (others, e.g. most multi-split IDUs, report 0)
-        const accumMode = this.raw_clip_state[0x2d5]
-        if (accumMode & (MOMENTARY_INOUTDOOR | MOMENTARY_OUTDOOR)) {
+        // accumMode is what makes the ThinQ app show its energy widgets; units with a MOMENTARY mode
+        // report their power in POWER_METER (others, e.g. most multi-split IDUs, report 0)
+        const accumMode = this.raw_clip_state[T.CAPS_ACCUM_MODE]
+        if (accumMode & (T.ACCUM_MOMENTARY_INOUTDOOR | T.ACCUM_MOMENTARY_OUTDOOR)) {
             const energyCurrent = {
                 platform: 'sensor',
                 unique_id: '$deviceid-energy_current',
@@ -889,11 +815,11 @@ export default class Device extends TLVDevice {
             // The formula below is expected to be within +/-10% of the actual power consumption. The discrepancy may
             // be highest in fan-only modes.
             this.addField(config, {
-                id: 0x2b3,
+                id: T.POWER_METER,
                 name: '',
                 comp: 'energy_current',
                 writable: false,
-                read_xform: accumMode & MOMENTARY_OUTDOOR ? undefined : (raw) => Math.max(5, raw - 60),
+                read_xform: accumMode & T.ACCUM_MOMENTARY_OUTDOOR ? undefined : (raw) => Math.max(5, raw - 60),
             })
         }
 
@@ -951,13 +877,13 @@ export default class Device extends TLVDevice {
                 if (!this.jetMode) return 0
 
                 /* ON */
-                if (jetCool && this.getModeTLV() === 0) return 1
-                if (jetHeat && this.getModeTLV() === 4) return 2
+                if (jetCool && this.getModeTLV() === COOL) return 1
+                if (jetHeat && this.getModeTLV() === HEAT) return 2
                 return 0
             },
             read_xform: (raw) => {
-                if (jetCool && this.getModeTLV() === 0 && raw == 1) return 'ON'
-                if (jetHeat && this.getModeTLV() === 4 && raw == 2) return 'ON'
+                if (jetCool && this.getModeTLV() === COOL && raw == 1) return 'ON'
+                if (jetHeat && this.getModeTLV() === HEAT && raw == 2) return 'ON'
                 return 'OFF'
             },
             read_callback: (val) => {
@@ -966,7 +892,7 @@ export default class Device extends TLVDevice {
                 if (powerTLV === 0 || powerTLV == null) return false
 
                 // Ignore read value if not in the right mode
-                if (!((jetCool && this.getModeTLV() === 0) || (jetHeat && this.getModeTLV() === 4))) return false
+                if (!((jetCool && this.getModeTLV() === COOL) || (jetHeat && this.getModeTLV() === HEAT))) return false
 
                 this.jetMode = val === 'ON'
                 return true
@@ -981,7 +907,7 @@ export default class Device extends TLVDevice {
                  */
                 return (
                     this.getPowerTLV() !== 0 &&
-                    ((jetCool && this.getModeTLV() === 0) || (jetHeat && this.getModeTLV() === 4))
+                    ((jetCool && this.getModeTLV() === COOL) || (jetHeat && this.getModeTLV() === HEAT))
                 )
             },
         })
@@ -1010,7 +936,7 @@ export default class Device extends TLVDevice {
         }
 
         // airPolution SENSOR_HUMID_SUPPORT
-        if (caps(0x2dd, 0x20) && has(0x336)) {
+        if (caps(T.CAPS_AIR_POLUTION, T.AIR_POLUTION_SENSOR_HUMID) && has(T.HUMIDITY)) {
             config['components']['humidity'] = allowExtendedType<
                 ComponentInfo,
                 ComponentInfo & Record<string, unknown>
@@ -1024,7 +950,7 @@ export default class Device extends TLVDevice {
                 state_class: 'measurement',
             })
             this.addField(config, {
-                id: 0x336,
+                id: T.HUMIDITY,
                 name: 'current_humidity',
                 comp: 'climate',
                 state_topic: 'topic',
@@ -1037,11 +963,11 @@ export default class Device extends TLVDevice {
         }
 
         // wMode AI_AIR cool/heat. 1 = on in either mode.
-        if (caps(0x2ca, 0x30000)) {
-            const req = this.runningIn('AC on, in Cooling or Heating', [0, 4])
+        if (caps(T.CAPS_WMODE, T.WMODE_AI_AIR)) {
+            const req = this.runningIn('AC on, in Cooling or Heating', [COOL, HEAT])
             this.modeGate.addField(
                 config,
-                0x23e,
+                T.AI_AIR,
                 'aiair',
                 { name: 'AI Air', icon: 'mdi:robot-outline' },
                 onOff,
@@ -1058,11 +984,11 @@ export default class Device extends TLVDevice {
         }
 
         // racModeExt ACTIVE_ENERGY_CONTROL
-        if (caps(0x34f, 0x400)) {
-            const coolOnly = this.runningIn('AC on, in Cooling', [0])
+        if (caps(T.CAPS_RAC_MODE_EXT, T.RAC_MODE_EXT_ACTIVE_ENERGY_CONTROL)) {
+            const coolOnly = this.runningIn('AC on, in Cooling', [COOL])
             this.modeGate.addField(
                 config,
-                0x20d,
+                T.ENERGY_SAVE,
                 'energylimit',
                 {
                     platform: 'select',
@@ -1083,18 +1009,19 @@ export default class Device extends TLVDevice {
             )
         }
 
-        // Soft Air: bit 16 of 0x351 (found with the remote; the other bits are kept). The unit drops
-        // the fan to low while it is on and restores it afterwards.
-        if (has(0x351)) {
-            const req = this.runningIn('AC on, in Cooling or Fan', [0, 2])
+        // Soft Air: the other bits are kept. The unit drops the fan to low while it is on and restores
+        // it afterwards.
+        if (has(T.SOFT_AIR)) {
+            const req = this.runningIn('AC on, in Cooling or Fan', [COOL, FAN])
             this.modeGate.addField(
                 config,
-                0x351,
+                T.SOFT_AIR,
                 'softair',
                 { name: 'Soft Air', icon: 'mdi:weather-windy' },
                 {
-                    write_xform: (val) => (this.raw_clip_state[0x351] & ~0x10000) | (val === 'ON' ? 0x10000 : 0),
-                    read_xform: (raw) => (raw & 0x10000 ? 'ON' : 'OFF'),
+                    write_xform: (val) =>
+                        (this.raw_clip_state[T.SOFT_AIR] & ~T.SOFT_AIR_BIT) | (val === 'ON' ? T.SOFT_AIR_BIT : 0),
+                    read_xform: (raw) => (raw & T.SOFT_AIR_BIT ? 'ON' : 'OFF'),
                 },
                 false,
                 req,
@@ -1108,11 +1035,18 @@ export default class Device extends TLVDevice {
             )
         }
 
-        // racModeExt WINDOW_DETECTION: bit 0 of 0x3c9, the other bits must be kept
-        if (caps(0x34f, 0x100000) && has(0x3c9)) {
-            addConfigSwitchField(this, config, 0x3c9, 'windowdetection', 'Window detection', 'mdi:window-open-variant')
-            const def = this.fields_by_id[0x3c9]
-            def.write_xform = (val) => (this.raw_clip_state[0x3c9] & ~1) | (val === 'ON' ? 1 : 0)
+        // racModeExt WINDOW_DETECTION: bit 0 of WINDOW_DETECTION, the other bits must be kept
+        if (caps(T.CAPS_RAC_MODE_EXT, T.RAC_MODE_EXT_WINDOW_DETECTION) && has(T.WINDOW_DETECTION)) {
+            addConfigSwitchField(
+                this,
+                config,
+                T.WINDOW_DETECTION,
+                'windowdetection',
+                'Window detection',
+                'mdi:window-open-variant',
+            )
+            const def = this.fields_by_id[T.WINDOW_DETECTION]
+            def.write_xform = (val) => (this.raw_clip_state[T.WINDOW_DETECTION] & ~1) | (val === 'ON' ? 1 : 0)
             def.read_xform = (raw) => (raw & 1 ? 'ON' : 'OFF')
             this.describeFeature(
                 config,
@@ -1122,12 +1056,12 @@ export default class Device extends TLVDevice {
             )
         }
 
-        // racMode bit 9 (AC_MAIN_LH_TITLE_W): wMode.lowHeating
-        if (caps(0x2cc, 0x200)) {
-            const heatOnly = this.runningIn('AC on, in Heating', [4])
+        // racMode AC_MAIN_LH_TITLE_W: wMode.lowHeating
+        if (caps(T.CAPS_RAC_MODE, T.RAC_MODE_LOW_HEATING)) {
+            const heatOnly = this.runningIn('AC on, in Heating', [HEAT])
             this.modeGate.addField(
                 config,
-                0x22d,
+                T.LOW_HEATING,
                 'lowheating',
                 { name: 'Low heating', icon: 'mdi:snowflake-thermometer' },
                 onOff,
@@ -1144,26 +1078,36 @@ export default class Device extends TLVDevice {
         }
 
         // sacSubMode SUPPORT_SOUND_ON_OFF. bellSound.control: 0 = beep on, 1 = muted (as the ThinQ app shows it)
-        if (caps(0x374, 0x4) && has(0x3a0)) {
-            addConfigSwitchField(this, config, 0x3a0, 'beep', 'Beep', 'mdi:volume-high', 0, 1)
+        if (caps(T.CAPS_SAC_SUBMODE, T.SAC_SUBMODE_SOUND_ON_OFF) && has(T.BEEP)) {
+            addConfigSwitchField(this, config, T.BEEP, 'beep', 'Beep', 'mdi:volume-high', 0, 1)
             this.describeFeature(config, 'beep', 'The beep when a setting changes. Off is the "Mute" function.')
         }
 
         // commonFunc GOODSLEEP (the manual's "Sleep+"). These are stored preferences the unit keeps while
         // switched off; they only act while the Sleep timer runs in Cooling. Greyed out while the AC is off,
         // but the stored value is always reported.
-        if (caps(0x2f0, 0x8) && has(0x12d)) {
+        if (caps(T.CAPS_COMMON_FUNC, T.COMMON_FUNC_GOODSLEEP) && has(T.GOODSLEEP)) {
             const whileOn = this.runningIn('AC on')
             const options: [number, string, string, string][] = [
                 [
-                    0x12d,
+                    T.GOODSLEEP,
                     'goodsleep',
                     'GoodSleep',
                     'Sleep+: while the Sleep timer runs in Cooling, the AC learns and adjusts the temperature and ' +
                         'fan speed for sleeping. Nothing changes until a Sleep timer is set.',
                 ],
-                [0x12f, 'goodsleepop', 'GoodSleep adjusts operation', 'Lets Sleep+ adjust the fan and operation.'],
-                [0x133, 'goodsleeptemp', 'GoodSleep adjusts temperature', 'Lets Sleep+ adjust the set temperature.'],
+                [
+                    T.GOODSLEEP_OP,
+                    'goodsleepop',
+                    'GoodSleep adjusts operation',
+                    'Lets Sleep+ adjust the fan and operation.',
+                ],
+                [
+                    T.GOODSLEEP_TEMP,
+                    'goodsleeptemp',
+                    'GoodSleep adjusts temperature',
+                    'Lets Sleep+ adjust the set temperature.',
+                ],
             ]
             for (const [id, name, desc, description] of options) {
                 if (!has(id)) continue
@@ -1176,7 +1120,7 @@ export default class Device extends TLVDevice {
         // exposed: it needs the human detecting (radar) sensor, which units like the H09S1DA (modelJSON
         // support.vision = NON) lack, although they accept and report the values.
 
-        // Auto Clean+ (auto dry) and its fan, see the 0x2cc bit 2 block
+        // Auto Clean+ (auto dry) and its fan, see the RAC_MODE_AUTODRY block
         this.describeFeature(
             config,
             'autodrysetting',
@@ -1195,10 +1139,10 @@ export default class Device extends TLVDevice {
         // Requirements of the long-standing features, per the owner's manuals (DC12RT and H09S1D)
 
         // the sleep timer can only be set while the AC is on
-        if (this.fields_by_id[0x21a]) {
+        if (this.fields_by_id[T.SLEEP_TIMER]) {
             const whileOn = this.runningIn('AC on')
-            const hours = this.raw_clip_state[0x2d3] & SLEEP_TIMER_12H ? 12 : 7
-            this.fields_by_id[0x21a].write_callback = () => this.modeGate.met(whileOn)
+            const hours = this.raw_clip_state[T.CAPS_RESERVE] & T.RESERVE_SLEEP_TIMER_12H ? 12 : 7
+            this.fields_by_id[T.SLEEP_TIMER].write_callback = () => this.modeGate.met(whileOn)
             this.describeFeature(
                 config,
                 'sleeptimer',
@@ -1211,9 +1155,11 @@ export default class Device extends TLVDevice {
             this.describeFeature(config, name, 'Turns the AC on or off after the set time (up to 24 h).')
 
         // Jet: only in the modes the unit advertises it for (see addJetField)
-        const jetModes = [this.raw_clip_state[0x2cd] & 1 ? 0 : -1, this.raw_clip_state[0x2cd] & 2 ? 4 : -1].filter(
-            (m) => m >= 0,
-        )
+        const subMode = this.raw_clip_state[T.CAPS_RAC_SUBMODE]
+        const jetModes = [
+            subMode & T.RAC_SUBMODE_JET_COOL ? COOL : -1,
+            subMode & T.RAC_SUBMODE_JET_HEAT ? HEAT : -1,
+        ].filter((m) => m >= 0)
         if (jetModes.length)
             this.describeFeature(
                 config,
@@ -1222,20 +1168,20 @@ export default class Device extends TLVDevice {
                 this.runningIn(
                     jetModes.length === 2
                         ? 'AC on, in Cooling or Heating'
-                        : jetModes[0] === 0
+                        : jetModes[0] === COOL
                           ? 'AC on, in Cooling'
                           : 'AC on, in Heating',
                     jetModes,
                 ),
             )
 
-        // Energy saving (DC12RT and similar, 0x2cc bit 1): Cooling only
+        // Energy saving (DC12RT and similar, RAC_MODE_ENERGY_SAVE): Cooling only
         this.describeFeature(
             config,
             'energysave',
             'Energy saving: reduces the power input, which also reduces cooling capacity. The choice is re-applied ' +
                 'whenever the AC is back in Cooling.',
-            this.runningIn('AC on, in Cooling', [0]),
+            this.runningIn('AC on, in Cooling', [COOL]),
         )
 
         // Air purify (ionizer): can be set any time, applied once the AC runs

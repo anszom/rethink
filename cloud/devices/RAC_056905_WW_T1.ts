@@ -4,7 +4,7 @@ import { type Connection } from '../homeassistant'
 import { allowExtendedType } from '@/util/casting'
 import { type Metadata } from '../thinq'
 import { Enum } from '@/util/enum'
-import { FAN_MODES, MODES, SWING_H_MODES, SWING_MODES } from './RAC_056905_WW'
+import { FAN_MODES, MODES, SWING_H_MODES, SWING_MODES } from './ac/enums'
 import T1Device from './t1_device'
 
 type Status = Record<string, string>
