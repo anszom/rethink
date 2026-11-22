@@ -1,4 +1,4 @@
-import TLVDevice, { FieldDefinition } from './tlv_device'
+import TLVDevice from './tlv_device'
 import { Device as Thinq2Device } from '../thinq2/device'
 import { ClimateComponent, ComponentInfo, DeviceDiscovery, tombstone, type Connection } from '../homeassistant'
 import { type Metadata } from '../thinq'
@@ -15,6 +15,7 @@ import {
     addTimerField,
     tempLimit,
 } from './ac/tlv_entities'
+import { FeatureDescriptions, StateGate, type Requirement } from './feature_info'
 
 // exported for the benefit of RAC_056905_WW_T1
 export const MODES = Enum.of({
@@ -135,7 +136,8 @@ const DISPLAY_LIGHT_EEPROM_CHECKSUMS = new Map([
 // 0x4d87 / 0x690409 (DC12RT)
 
 type PowerModeChangeHook = () => void
-type FeatureRequirement = { text: string; met: () => boolean }
+// the operating mode, or off
+type ModeState = number | 'off'
 type CheckMode = (arg: number) => boolean
 export default class Device extends TLVDevice {
     meta: Metadata
@@ -155,14 +157,34 @@ export default class Device extends TLVDevice {
     filterInitialQueryTimeout: ReturnType<typeof setTimeout> | undefined
     filterQueryTimer: ReturnType<typeof setInterval> | undefined
     filterDoReset: boolean = false
-    // last value HA requested for settings the unit only accepts in some states, see addRunningOnlyField
-    rememberedSettings: Record<string, string> = {}
-    // manual-derived description and requirement per entity, see describeFeature
-    featureInfo: Record<string, { description: string; requirement?: FeatureRequirement }> = {}
+    // manual-derived description per entity
+    descriptions = new FeatureDescriptions()
+    // entities that need the AC on, or in some modes
+    modeGate = new StateGate<ModeState>(this, () => {
+        if (!this.getPowerTLV()) return 'off'
+        // MODE_PURIFY_ONLY counts as fan mode
+        return this.getModeTLV() === MODE_PURIFY_ONLY ? 2 : this.getModeTLV()
+    })
 
     constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata) {
         super(HA, thinq)
         this.meta = meta
+    }
+
+    processTLV(tlvArray: TLV.TLV[]) {
+        super.processTLV(tlvArray)
+        // once per report: power and mode often arrive together
+        this.modeGate.update()
+    }
+
+    // AC switched on, and (optionally) in one of the given modes
+    runningIn(text: string, modes?: number[]): Requirement<ModeState> {
+        return { text, allows: (state) => state !== 'off' && (!modes || modes.includes(state)) }
+    }
+
+    describeFeature(config: DeviceDiscovery, name: string, description: string, req?: Requirement<ModeState>) {
+        this.descriptions.add(config, name, description, req?.text)
+        if (req) this.modeGate.gate(config, name, req)
     }
 
     drop() {
@@ -876,7 +898,8 @@ export default class Device extends TLVDevice {
         }
 
         this.setConfig(config)
-        this.publishFeatureInfo()
+        this.descriptions.publish(this)
+        this.modeGate.publishAvailability()
 
         if (this.filterLifeTime) {
             this.publishFilterData()
@@ -973,100 +996,6 @@ export default class Device extends TLVDevice {
         })
     }
 
-    /**
-     * Attach what LG's owner's manual says about a feature to its HA entity: a `description` and
-     * `requires` attribute, and, when the feature only works in some states, a per-entity
-     * availability topic so HA greys it out while the requirement is not met.
-     */
-    describeFeature(config: DeviceDiscovery, name: string, description: string, requirement?: FeatureRequirement) {
-        const comp = config['components'][name] as Record<string, unknown> | undefined
-        if (!comp) return
-        comp.json_attributes_topic = '$this/' + name + '-attributes'
-        if (requirement) {
-            comp.availability = [
-                { topic: '$this/availability' },
-                { topic: '$rethink/availability' },
-                { topic: '$this/' + name + '-available' },
-            ]
-            comp.availability_mode = 'all'
-        }
-        this.featureInfo[name] = { description, requirement }
-    }
-
-    publishFeatureInfo() {
-        for (const [name, { description, requirement }] of Object.entries(this.featureInfo)) {
-            this.publishProperty(
-                name + '-attributes',
-                JSON.stringify({ description, requires: requirement?.text ?? 'nothing, always available' }),
-            )
-        }
-        this.publishFeatureAvailability()
-    }
-
-    publishFeatureAvailability() {
-        for (const [name, { requirement }] of Object.entries(this.featureInfo)) {
-            if (requirement) this.publishProperty(name + '-available', requirement.met() ? 'online' : 'offline')
-        }
-    }
-
-    // AC switched on, and (optionally) in one of the given modes. MODE_PURIFY_ONLY counts as fan mode.
-    runningIn(text: string, modes?: number[]): FeatureRequirement {
-        const mode = () => (this.getModeTLV() === MODE_PURIFY_ONLY ? 2 : this.getModeTLV())
-        return {
-            text,
-            met: () => !!this.getPowerTLV() && (!modes || modes.includes(mode())),
-        }
-    }
-
-    /**
-     * A setting that the unit only accepts while its requirement is met. Reads outside that state
-     * are ignored. With `remember`, the last requested value is re-sent when the unit enters a state
-     * that accepts it (like airclean/energysave).
-     */
-    addRunningOnlyField(
-        config: DeviceDiscovery,
-        id: number,
-        name: string,
-        component: Record<string, unknown>,
-        xform: Pick<FieldDefinition, 'read_xform' | 'write_xform'>,
-        remember: boolean,
-        requirement: FeatureRequirement,
-    ) {
-        const accepted = () => requirement.met()
-
-        config['components'][name] = allowExtendedType<ComponentInfo, ComponentInfo & Record<string, unknown>>({
-            platform: 'switch',
-            unique_id: '$deviceid-' + name,
-            entity_category: 'config',
-            ...component,
-            ...(remember ? { optimistic: true } : {}),
-        })
-
-        this.addField(config, {
-            id: id,
-            name: '',
-            comp: name,
-            read_xform: xform.read_xform,
-            write_xform: (val) => {
-                if (remember) this.rememberedSettings[name] = val
-                return xform.write_xform!(val)
-            },
-            read_callback: (val) => {
-                if (!accepted()) return false
-                if (remember) this.rememberedSettings[name] = String(val)
-                return true
-            },
-            write_callback: () => accepted(),
-        })
-
-        if (remember) {
-            this.modeChangeHooks.push(() => {
-                const val = this.rememberedSettings[name]
-                if (val !== undefined && accepted()) this.setProperty(name + '-', val)
-            })
-        }
-    }
-
     /*
      * Features of newer indoor units (verified on H09S1D, firmware 0x55703). Each one is gated on
      * the capability bit LG's modelJSON names for it; the requirements and descriptions follow the
@@ -1109,28 +1038,29 @@ export default class Device extends TLVDevice {
 
         // wMode AI_AIR cool/heat. 1 = on in either mode.
         if (caps(0x2ca, 0x30000)) {
-            this.addRunningOnlyField(
+            const req = this.runningIn('AC on, in Cooling or Heating', [0, 4])
+            this.modeGate.addField(
                 config,
                 0x23e,
                 'aiair',
                 { name: 'AI Air', icon: 'mdi:robot-outline' },
                 onOff,
                 false,
-                this.runningIn('AC on, in Cooling or Heating', [0, 4]),
+                req,
             )
-            this.describeFeature(
+            this.descriptions.add(
                 config,
                 'aiair',
                 'AI Air: fan speed and airflow direction adjust automatically to reach the set temperature quickly. ' +
                     'Changing the mode or starting Jet ends it.',
-                this.runningIn('AC on, in Cooling or Heating', [0, 4]),
+                req.text,
             )
         }
 
         // racModeExt ACTIVE_ENERGY_CONTROL
         if (caps(0x34f, 0x400)) {
             const coolOnly = this.runningIn('AC on, in Cooling', [0])
-            this.addRunningOnlyField(
+            this.modeGate.addField(
                 config,
                 0x20d,
                 'energylimit',
@@ -1144,12 +1074,12 @@ export default class Device extends TLVDevice {
                 true,
                 coolOnly,
             )
-            this.describeFeature(
+            this.descriptions.add(
                 config,
                 'energylimit',
                 'Energy Control: limits the power input to 80, 60 or 40 % of the rated input, which also reduces ' +
                     'cooling capacity. The choice is re-applied whenever the AC is back in Cooling.',
-                coolOnly,
+                coolOnly.text,
             )
         }
 
@@ -1157,7 +1087,7 @@ export default class Device extends TLVDevice {
         // the fan to low while it is on and restores it afterwards.
         if (has(0x351)) {
             const req = this.runningIn('AC on, in Cooling or Fan', [0, 2])
-            this.addRunningOnlyField(
+            this.modeGate.addField(
                 config,
                 0x351,
                 'softair',
@@ -1169,12 +1099,12 @@ export default class Device extends TLVDevice {
                 false,
                 req,
             )
-            this.describeFeature(
+            this.descriptions.add(
                 config,
                 'softair',
                 'Soft Air: directs the airflow upwards so you stay cool without feeling a draft. The fan runs low ' +
                     'while it is on. Changing the mode ends it.',
-                req,
+                req.text,
             )
         }
 
@@ -1195,7 +1125,7 @@ export default class Device extends TLVDevice {
         // racMode bit 9 (AC_MAIN_LH_TITLE_W): wMode.lowHeating
         if (caps(0x2cc, 0x200)) {
             const heatOnly = this.runningIn('AC on, in Heating', [4])
-            this.addRunningOnlyField(
+            this.modeGate.addField(
                 config,
                 0x22d,
                 'lowheating',
@@ -1204,12 +1134,12 @@ export default class Device extends TLVDevice {
                 false,
                 heatOnly,
             )
-            this.describeFeature(
+            this.descriptions.add(
                 config,
                 'lowheating',
                 'Low Heating (LH): keeps the room at about 10 °C so nothing freezes while you are away. ' +
                     'Changing the temperature, fan speed or mode cancels it.',
-                heatOnly,
+                heatOnly.text,
             )
         }
 
@@ -1255,7 +1185,7 @@ export default class Device extends TLVDevice {
         )
         this.describeFeature(config, 'autodryfan', 'Fan speed used while Auto Clean+ dries the indoor unit.')
 
-        if (this.featureInfo['displaylight'] === undefined && config['components']['displaylight'])
+        if (!this.descriptions.has('displaylight') && config['components']['displaylight'])
             this.describeFeature(
                 config,
                 'displaylight',
@@ -1266,15 +1196,15 @@ export default class Device extends TLVDevice {
 
         // the sleep timer can only be set while the AC is on
         if (this.fields_by_id[0x21a]) {
-            const req = this.runningIn('AC on')
+            const whileOn = this.runningIn('AC on')
             const hours = this.raw_clip_state[0x2d3] & SLEEP_TIMER_12H ? 12 : 7
-            this.fields_by_id[0x21a].write_callback = () => req.met()
+            this.fields_by_id[0x21a].write_callback = () => this.modeGate.met(whileOn)
             this.describeFeature(
                 config,
                 'sleeptimer',
                 `Turns the AC off after the set time (the remote allows up to ${hours} h). In Cooling it raises the ` +
                     'temperature by up to 2 °C for a more comfortable sleep.',
-                req,
+                whileOn,
             )
         }
         for (const name of ['starttimer', 'stoptimer'])
@@ -1315,8 +1245,6 @@ export default class Device extends TLVDevice {
             'Air purify: the ionizer reduces bacteria and other substances in the air. Set it any time; it is ' +
                 'applied while the AC runs.',
         )
-
-        if (Object.keys(this.featureInfo).length) this.modeChangeHooks.push(() => this.publishFeatureAvailability())
     }
 
     addModeDependentConfigSwitchField(

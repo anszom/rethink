@@ -165,6 +165,21 @@ describe('RAC_056905_WW H09S1D (fw 0x55703)', () => {
         dev.drop()
     })
 
+    test('energy limit is not sent when power and mode arrive in one report', (t) => {
+        const { ha, thinq, dev } = buildReadyDevice(t, H09S1D_CAPS_RESPONSE_HEX, H09S1D_QUERY_RESPONSE_HEX)
+        thinq.emit('data', notify([0x1f9, 0])) // still off, in cool
+        ha.setProperty(DEVICE_ID, 'energylimit', 'command', '60%')
+
+        // on in heat: the state is judged after the whole report, not with power on and the old mode
+        thinq.emit('data', notify([0x1f7, 1], [0x1f9, 4]))
+        assert.ok(!sent(thinq).includes(WRITE_ENERGY_60_HEX))
+
+        thinq.emit('data', notify([0x1f9, 0]))
+        assert.ok(sent(thinq).includes(WRITE_ENERGY_60_HEX))
+
+        dev.drop()
+    })
+
     test('low heating is only sent in heat mode, and not re-applied later', (t) => {
         const { ha, thinq, dev } = buildReadyDevice(t, H09S1D_CAPS_RESPONSE_HEX, H09S1D_QUERY_RESPONSE_HEX)
         thinq.emit('data', notify([0x1f7, 1], [0x1f9, 0]))
