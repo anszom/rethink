@@ -1,0 +1,39 @@
+{
+  "availability": "online",
+  "config": {
+    "availability": [{ "topic": "$this/availability" }, { "topic": "$rethink/availability" }],
+    "availability_mode": "all",
+    "components": {
+      "climate": {
+        "current_temperature_topic": "$this/climate-current_temperature",
+        "fan_mode_command_topic": "$this/climate-fan_mode/set",
+        "fan_mode_state_topic": "$this/climate-fan_mode",
+        "fan_modes": ["low", "high"],
+        "mode_command_topic": "$this/climate-mode/set",
+        "mode_state_topic": "$this/climate-mode",
+        "modes": ["off", "cool", "fan_only", "heat"],
+        "name": null,
+        "platform": "climate",
+        "power_command_topic": "$this/climate-power/set",
+        "precision": 0.5,
+        "swing_mode_command_topic": "$this/climate-swing_mode/set",
+        "swing_mode_state_topic": "$this/climate-swing_mode",
+        "swing_modes": ["on", "off"],
+        "temp_step": 0.5,
+        "temperature_command_topic": "$this/climate-temperature/set",
+        "temperature_state_topic": "$this/climate-temperature",
+        "temperature_unit": "C",
+        "unique_id": "$deviceid-climate"
+      }
+    },
+    "device": { "identifiers": "$deviceid", "manufacturer": "LG", "model": "TEST", "sw_version": "1.0" },
+    "name": "LG Air Conditioner",
+    "origin": { "name": "rethink", "support_url": "https://github.com/anszom/rethink" }
+  },
+  "properties": {
+    "climate-current_temperature": 22.5,
+    "climate-fan_mode": "low",
+    "climate-mode": "fan_only",
+    "climate-temperature": 17.5
+  }
+}
