@@ -63,7 +63,7 @@ function buildReadyDevice(t: import('node:test').TestContext, capsHex: string, q
 
     thinq.emit('data', buf(capsHex))
     thinq.emit('data', buf(queryHex))
-    // filter probe timeout, then initMakeSetConfig queries the values again
+    // filter probe timeout, then makeConfig queries the values again
     tickMockTimers(t, 6000)
     thinq.emit('data', buf(queryHex))
 

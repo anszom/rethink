@@ -62,9 +62,10 @@ const WRITE_DISPLAY_OFF_HEX = '010104000000650201010287C0F97C'
 // Device notification: 0x2b3 (power) = 223
 const POWER_223_NOTIFY_HEX = '0000040000008702040003ACD0DF0000'
 
-// Bytes that the device sends in response to specific HA setProperty calls.
-const WRITE_MODE_FAN_ONLY_HEX = '01010400000065020101067E427E837F80B452'
-const WRITE_MODE_HEAT_HEX = '01010400000065020101077E447E837F902AF936'
+// Bytes that the device sends in response to specific HA setProperty calls. Mode writes attach
+// 0x1f7=1 (7DC1), which the captures lack: ACDevice always powers on with a mode write.
+const WRITE_MODE_FAN_ONLY_HEX = '01010400000065020101087E427DC17E837F80E609'
+const WRITE_MODE_HEAT_HEX = '01010400000065020101097E447DC17E837F902AFD3D'
 const WRITE_POWER_OFF_HEX = '01010400000065020101027DC00576'
 
 function makeDevice() {
@@ -77,7 +78,7 @@ function makeDevice() {
     return { ha, thinq, dev }
 }
 
-/** Bring the device through the full caps->values->initMakeSetConfig flow using mock timers.
+/** Bring the device through the full caps->values->makeConfig flow using mock timers.
  *  Returns the device with config installed and thinq recorder cleared. */
 function buildReadyDevice(t: import('node:test').TestContext) {
     enableMockTimers(t)
@@ -105,7 +106,7 @@ describe(MODEL_ID, () => {
         thinq.emit('data', buf(DISPLAY_OFF_QUERY_RESPONSE_HEX))
         tickMockTimers(t, 6000)
 
-        // initMakeSetConfig() issues a fresh values query; replay its captured
+        // makeConfig() issues a fresh values query; replay its captured
         // response now that the display field is registered.
         thinq.emit('data', buf(DISPLAY_OFF_QUERY_RESPONSE_HEX))
 
