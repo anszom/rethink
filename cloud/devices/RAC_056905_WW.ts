@@ -7,6 +7,14 @@ import * as TLV from '@/util/tlv'
 import { racAirTemp, racPipeTemp } from '@/util/ac_tables'
 import HADevice from './base'
 import { Enum } from '@/util/enum'
+import {
+    addConfigSwitchField,
+    addOptionalSensorField,
+    addOptionalSensorTempField,
+    addSelectField,
+    addTimerField,
+    tempLimit,
+} from './ac/tlv_entities'
 
 // exported for the benefit of RAC_056905_WW_T1
 export const MODES = Enum.of({
@@ -402,8 +410,8 @@ export default class Device extends TLVDevice {
                     /* TODO: detect 0.5 C vs 1 C step */
                     temp_step: 0.5,
                     precision: 0.5,
-                    min_temp: this.tempLimit(Math.min, [0x2e1, 0x2e3, 0x2eb]) ?? 18,
-                    max_temp: this.tempLimit(Math.max, [0x2e2, 0x2e4, 0x2ec]) ?? 30,
+                    min_temp: tempLimit(this, Math.min, [0x2e1, 0x2e3, 0x2eb]) ?? 18,
+                    max_temp: tempLimit(this, Math.max, [0x2e2, 0x2e4, 0x2ec]) ?? 30,
                     /* TODO: get from 0x2c2 */
                     fan_modes: FAN_MODES.options,
                     /* TODO: get allowed op modes from 0x2c1 */
@@ -518,8 +526,9 @@ export default class Device extends TLVDevice {
             })
         }
 
-        this.addOptionalSensorField(config, 0x221, 'error', 'Error code', 'mdi:alert')
-        this.addOptionalSensorField(
+        addOptionalSensorField(this, config, 0x221, 'error', 'Error code', 'mdi:alert')
+        addOptionalSensorField(
+            this,
             config,
             0x32e,
             'capacity',
@@ -543,7 +552,7 @@ export default class Device extends TLVDevice {
          * IDU connected to the same ODU always reports correct EEV values.
          * None of tested IDUs seem to usually notify by itself when this value changes.
          */
-        this.addOptionalSensorField(config, 0x330, 'eev', 'EEV opening', 'mdi:valve', {
+        addOptionalSensorField(this, config, 0x330, 'eev', 'EEV opening', 'mdi:valve', {
             state_class: 'measurement',
             suggested_display_precision: 0,
         })
@@ -556,7 +565,8 @@ export default class Device extends TLVDevice {
          * Pipe temps are sometimes reported as 0 (-100 C) for a moment after a shutdown.
          * Make sure to filter out such updates.
          */
-        this.addOptionalSensorTempField(
+        addOptionalSensorTempField(
+            this,
             config,
             0x2f9,
             'pipeintemp',
@@ -564,7 +574,8 @@ export default class Device extends TLVDevice {
             'mdi:pipe',
             (raw) => racPipeTemp[255 - raw],
         )
-        this.addOptionalSensorTempField(
+        addOptionalSensorTempField(
+            this,
             config,
             0x2fa,
             'pipeouttemp',
@@ -573,7 +584,8 @@ export default class Device extends TLVDevice {
             (raw) => racPipeTemp[255 - raw],
         )
 
-        this.addOptionalSensorTempField(
+        addOptionalSensorTempField(
+            this,
             config,
             [0x7a, 0x32c],
             'oduhextemp',
@@ -581,7 +593,8 @@ export default class Device extends TLVDevice {
             'mdi:heating-coil',
             (raw) => racPipeTemp[255 - raw],
         )
-        this.addOptionalSensorTempField(
+        addOptionalSensorTempField(
+            this,
             config,
             0x332,
             'oduairtemp',
@@ -601,7 +614,8 @@ export default class Device extends TLVDevice {
          */
 
         // 0x2fb is the target fan RPM, while this is the current RPM
-        this.addOptionalSensorField(
+        addOptionalSensorField(
+            this,
             config,
             0x331,
             'fanrpm',
@@ -635,14 +649,14 @@ export default class Device extends TLVDevice {
 
         if (this.raw_clip_state[0x2d3] & 1) {
             // 15h - displayed in hex as "FH"
-            this.addTimerField(config, 0x21a, 'sleeptimer', 'Sleep timer', 'mdi:bed-clock', 15)
+            addTimerField(this, config, 0x21a, 'sleeptimer', 'Sleep timer', 'mdi:bed-clock', 15)
         }
 
         // ONOFF_TIMER (bit 2), or TIMEBS_ONOFF (bit 4): units advertising the latter (H09S1D) accept
         // the same relative timers
         if (this.raw_clip_state[0x2d3] & (ONOFF_TIMER | TIMEBS_ONOFF)) {
-            this.addTimerField(config, 0x21c, 'starttimer', 'Turn-on timer', 'mdi:timer-play', 24)
-            this.addTimerField(config, 0x21b, 'stoptimer', 'Turn-off timer', 'mdi:timer-stop', 24)
+            addTimerField(this, config, 0x21c, 'starttimer', 'Turn-on timer', 'mdi:timer-play', 24)
+            addTimerField(this, config, 0x21b, 'stoptimer', 'Turn-off timer', 'mdi:timer-stop', 24)
         }
 
         if (this.raw_clip_state[0x2cc] & 2) {
@@ -663,9 +677,10 @@ export default class Device extends TLVDevice {
 
         if (this.raw_clip_state[0x2cc] & 4 && autoDrySetting) {
             config['components']['autodry'] = tombstone('binary_sensor')
-            this.addConfigSwitchField(config, 0x20e, 'autodrysetting', 'Auto dry', 'mdi:hair-dryer', 255)
+            addConfigSwitchField(this, config, 0x20e, 'autodrysetting', 'Auto dry', 'mdi:hair-dryer', 255)
 
-            this.addOptionalSensorField(
+            addOptionalSensorField(
+                this,
                 config,
                 0x225,
                 'autodryremain',
@@ -678,7 +693,8 @@ export default class Device extends TLVDevice {
                 const supported = AUTODRY_FAN_MODES.options.filter(
                     (opt) => this.raw_clip_state[0x192] & (1 << AUTODRY_FAN_MODES.unmap(opt)!),
                 )
-                this.addSelectField(
+                addSelectField(
+                    this,
                     config,
                     0x1f2,
                     'autodryfan',
@@ -751,7 +767,8 @@ export default class Device extends TLVDevice {
             !!(this.raw_clip_state[0x2d6] & 0x8002) && DISPLAY_LIGHT_EEPROM_CHECKSUMS.has(this.raw_clip_state[0x2da])
         if (displayLightSupported) {
             const on = DISPLAY_LIGHT_EEPROM_CHECKSUMS.get(this.raw_clip_state[0x2da])!
-            this.addConfigSwitchField(
+            addConfigSwitchField(
+                this,
                 config,
                 0x21f,
                 'displaylight',
@@ -880,34 +897,6 @@ export default class Device extends TLVDevice {
         this.query()
     }
 
-    addTimerField(config: DeviceDiscovery, id: number, name: string, desc: string, icon: string, max: number) {
-        const comp = {
-            platform: 'number',
-            unique_id: '$deviceid-' + name,
-            name: desc,
-            icon: icon,
-            device_class: 'duration',
-            unit_of_measurement: 'h',
-            min: 0,
-            max: max,
-            step: 0.25,
-            mode: 'slider',
-        } as const
-        config['components'][name] = comp
-
-        /*
-         * Upon setting this field the device starts counting down and
-         * every minute sends the remaining time.
-         */
-        this.addField(config, {
-            id: id,
-            name: '',
-            comp: name,
-            read_xform: (raw) => Math.ceil(raw / 60 / 0.25) * 0.25,
-            write_xform: (val) => Math.round(Number(val) * 60),
-        })
-    }
-
     addJetField(
         config: DeviceDiscovery,
         id: number,
@@ -982,130 +971,6 @@ export default class Device extends TLVDevice {
             if (this.jetMode === undefined) return
             this.setProperty(name + '-', this.jetMode ? 'ON' : 'OFF')
         })
-    }
-
-    addOptionalSensorField(
-        config: DeviceDiscovery,
-        ids: number | number[],
-        name: string,
-        desc: string,
-        icon?: string,
-        extra?: Record<string, unknown>,
-        read_xform?: FieldDefinition['read_xform'],
-    ) {
-        if (typeof ids === 'number') {
-            ids = [ids]
-        }
-
-        let id = ids.find(
-            (val) =>
-                this.raw_clip_state[val] != null &&
-                (read_xform == null || read_xform(this.raw_clip_state[val]) != null),
-        )
-        if (id == null) return
-
-        const comp = {
-            icon: icon ?? undefined,
-            platform: 'sensor',
-            unique_id: '$deviceid-' + name,
-            name: desc,
-            entity_category: 'diagnostic',
-            ...extra,
-        }
-
-        config['components'][name] = comp
-
-        this.addField(config, {
-            id: id,
-            name: '',
-            comp: name,
-            writable: false,
-            read_xform: read_xform,
-        })
-    }
-
-    addOptionalSensorTempField(
-        config: DeviceDiscovery,
-        ids: number | number[],
-        name: string,
-        desc: string,
-        icon?: string,
-        read_xform?: FieldDefinition['read_xform'],
-    ) {
-        this.addOptionalSensorField(
-            config,
-            ids,
-            name,
-            desc,
-            icon,
-            {
-                device_class: 'temperature',
-                unit_of_measurement: '°C',
-                state_class: 'measurement',
-                suggested_display_precision: 2,
-            },
-            read_xform,
-        )
-    }
-
-    addConfigSwitchField(
-        config: DeviceDiscovery,
-        id: number,
-        name: string,
-        desc: string,
-        icon: string,
-        onValue = 1,
-        offValue = 0,
-    ) {
-        const comp = {
-            platform: 'switch',
-            unique_id: '$deviceid-' + name,
-            name: desc,
-            icon: icon,
-            entity_category: 'config',
-        }
-        config['components'][name] = comp
-
-        this.addField(config, {
-            id: id,
-            name: '',
-            comp: name,
-            write_xform: (val) => (val === 'ON' ? onValue : offValue),
-            read_xform: (raw) => (raw === offValue ? 'OFF' : 'ON'),
-        })
-    }
-
-    addSelectField(
-        config: DeviceDiscovery,
-        id: number,
-        name: string,
-        desc: string,
-        icon: string,
-        options: string[],
-        values: Enum<string>,
-    ) {
-        config['components'][name] = allowExtendedType<ComponentInfo, ComponentInfo & Record<string, unknown>>({
-            platform: 'select',
-            unique_id: '$deviceid-' + name,
-            name: desc,
-            icon: icon,
-            entity_category: 'config',
-            options: options,
-        })
-
-        this.addField(config, {
-            id: id,
-            name: '',
-            comp: name,
-            read_xform: (raw) => values.map(raw),
-            write_xform: (val) => values.unmap(val),
-        })
-    }
-
-    // Lowest/highest setpoint over the per-mode limits a unit reports (half-degrees), if any.
-    tempLimit(pick: (...values: number[]) => number, tags: number[]) {
-        const limits = tags.map((t) => this.raw_clip_state[t]).filter((v) => v)
-        return limits.length ? pick(...limits) / 2 : undefined
     }
 
     /**
@@ -1315,7 +1180,7 @@ export default class Device extends TLVDevice {
 
         // racModeExt WINDOW_DETECTION: bit 0 of 0x3c9, the other bits must be kept
         if (caps(0x34f, 0x100000) && has(0x3c9)) {
-            this.addConfigSwitchField(config, 0x3c9, 'windowdetection', 'Window detection', 'mdi:window-open-variant')
+            addConfigSwitchField(this, config, 0x3c9, 'windowdetection', 'Window detection', 'mdi:window-open-variant')
             const def = this.fields_by_id[0x3c9]
             def.write_xform = (val) => (this.raw_clip_state[0x3c9] & ~1) | (val === 'ON' ? 1 : 0)
             def.read_xform = (raw) => (raw & 1 ? 'ON' : 'OFF')
@@ -1350,7 +1215,7 @@ export default class Device extends TLVDevice {
 
         // sacSubMode SUPPORT_SOUND_ON_OFF. bellSound.control: 0 = beep on, 1 = muted (as the ThinQ app shows it)
         if (caps(0x374, 0x4) && has(0x3a0)) {
-            this.addConfigSwitchField(config, 0x3a0, 'beep', 'Beep', 'mdi:volume-high', 0, 1)
+            addConfigSwitchField(this, config, 0x3a0, 'beep', 'Beep', 'mdi:volume-high', 0, 1)
             this.describeFeature(config, 'beep', 'The beep when a setting changes. Off is the "Mute" function.')
         }
 
@@ -1372,7 +1237,7 @@ export default class Device extends TLVDevice {
             ]
             for (const [id, name, desc, description] of options) {
                 if (!has(id)) continue
-                this.addConfigSwitchField(config, id, name, desc, 'mdi:sleep')
+                addConfigSwitchField(this, config, id, name, desc, 'mdi:sleep')
                 this.describeFeature(config, name, description, whileOn)
             }
         }
