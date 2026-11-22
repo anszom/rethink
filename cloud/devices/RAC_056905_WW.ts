@@ -1,6 +1,6 @@
 import TLVDevice from './tlv_device'
 import { Device as Thinq2Device } from '../thinq2/device'
-import { ClimateComponent, ComponentInfo, DeviceDiscovery, tombstone, type Connection } from '../homeassistant'
+import { ComponentInfo, DeviceDiscovery, tombstone, type Connection } from '../homeassistant'
 import { type Metadata } from '../thinq'
 import { allowExtendedType } from '@/util/casting'
 import * as TLV from '@/util/tlv'
@@ -17,6 +17,7 @@ import {
     SWING_MODES,
 } from './ac/enums'
 import * as T from './ac/tags'
+import { airPurifyComponent, climateComponent, jetComponent } from './ac/climate'
 import {
     addConfigSwitchField,
     addOptionalSensorField,
@@ -340,28 +341,36 @@ export default class Device extends TLVDevice {
     }
 
     initMakeSetConfig() {
-        const config: DeviceDiscovery & { components: { climate: ClimateComponent } } = allowExtendedType({
+        const subMode = this.raw_clip_state[T.CAPS_RAC_SUBMODE]
+        const config: DeviceDiscovery = allowExtendedType({
             ...HADevice.config(this.meta, { name: 'LG Air Conditioner' }),
             components: {
                 climate: {
-                    platform: 'climate',
-                    unique_id: '$deviceid-climate',
-                    name: null,
+                    ...climateComponent({
+                        topicPrefix: '$this/climate-',
+                        /* TODO: get allowed op modes from CAPS_OP_MODES */
+                        /* TODO: get from CAPS_FAN_MODES */
+                        fans: FAN_MODES.options,
+                        swing: subMode & T.RAC_SUBMODE_SWING_V ? SWING_MODES.options : undefined,
+                        swingH: subMode & T.RAC_SUBMODE_SWING_H ? SWING_H_MODES.options : undefined,
+                        /* TODO: detect 0.5 C vs 1 C step */
+                        step: 0.5,
+                        precision: 0.5,
+                        range: [
+                            tempLimit(this, Math.min, [
+                                T.CAPS_TEMP_MIN_COOL,
+                                T.CAPS_TEMP_MIN_HEAT,
+                                T.CAPS_TEMP_MIN_2EB,
+                            ]) ?? 18,
+                            tempLimit(this, Math.max, [
+                                T.CAPS_TEMP_MAX_COOL,
+                                T.CAPS_TEMP_MAX_HEAT,
+                                T.CAPS_TEMP_MAX_2EC,
+                            ]) ?? 30,
+                        ],
+                    }),
                     action_topic: '$this/climate-action',
-                    temperature_unit: 'C',
-                    /* TODO: detect 0.5 C vs 1 C step */
-                    temp_step: 0.5,
-                    precision: 0.5,
-                    min_temp:
-                        tempLimit(this, Math.min, [T.CAPS_TEMP_MIN_COOL, T.CAPS_TEMP_MIN_HEAT, T.CAPS_TEMP_MIN_2EB]) ??
-                        18,
-                    max_temp:
-                        tempLimit(this, Math.max, [T.CAPS_TEMP_MAX_COOL, T.CAPS_TEMP_MAX_HEAT, T.CAPS_TEMP_MAX_2EC]) ??
-                        30,
-                    /* TODO: get from CAPS_FAN_MODES */
-                    fan_modes: FAN_MODES.options,
-                    /* TODO: get allowed op modes from CAPS_OP_MODES */
-                } satisfies ClimateComponent,
+                },
             },
         })
 
@@ -450,9 +459,7 @@ export default class Device extends TLVDevice {
             write_attach: [T.OP_MODE, T.WIND_STRENGTH],
         })
 
-        const subMode = this.raw_clip_state[T.CAPS_RAC_SUBMODE]
         if (subMode & T.RAC_SUBMODE_SWING_V) {
-            config['components']['climate']['swing_modes'] = SWING_MODES.options
             this.addField(config, {
                 id: T.SWING_V,
                 name: 'swing_mode',
@@ -463,7 +470,6 @@ export default class Device extends TLVDevice {
         }
 
         if (subMode & T.RAC_SUBMODE_SWING_H) {
-            config['components']['climate']['swing_horizontal_modes'] = SWING_H_MODES.options
             this.addField(config, {
                 id: T.SWING_H,
                 name: 'swing_horizontal_mode',
@@ -578,21 +584,13 @@ export default class Device extends TLVDevice {
 
         const racMode = this.raw_clip_state[T.CAPS_RAC_MODE]
         if (racMode & T.RAC_MODE_AIRCLEAN) {
-            this.addModeDependentConfigSwitchField(
-                config,
-                T.AIRCLEAN,
-                'airclean',
-                /* Same desc as in lg_thinq */
-                'Air purify',
-                'mdi:air-purifier',
-                'airClean',
-            )
+            this.addModeDependentConfigSwitchField(config, T.AIRCLEAN, 'airclean', airPurifyComponent(), 'airClean')
         }
 
         const jetCool: boolean = !!(subMode & T.RAC_SUBMODE_JET_COOL)
         const jetHeat: boolean = !!(subMode & T.RAC_SUBMODE_JET_HEAT)
         if (jetCool || jetHeat) {
-            this.addJetField(config, T.JET, 'jet', 'Jet', 'mdi:wind-power', jetCool, jetHeat)
+            this.addJetField(config, jetCool, jetHeat)
         }
 
         const reserve = this.raw_clip_state[T.CAPS_RESERVE]
@@ -613,8 +611,14 @@ export default class Device extends TLVDevice {
                 config,
                 T.ENERGY_SAVE,
                 'energysave',
-                'Energy saving',
-                'mdi:flower',
+                {
+                    platform: 'switch',
+                    unique_id: '$deviceid-energysave',
+                    name: 'Energy saving',
+                    icon: 'mdi:flower',
+                    entity_category: 'config',
+                    optimistic: true,
+                },
                 'energySave',
                 (mode) => mode === COOL,
             )
@@ -846,30 +850,12 @@ export default class Device extends TLVDevice {
         this.query()
     }
 
-    addJetField(
-        config: DeviceDiscovery,
-        id: number,
-        name: string,
-        desc: string,
-        icon: string,
-        jetCool: boolean,
-        jetHeat: boolean,
-    ) {
-        const descFull =
-            desc + ' ' + (jetCool ? 'cool' : '') + (jetCool && jetHeat ? '/' : '') + (jetHeat ? 'heat' : '')
-
-        const comp = {
-            platform: 'switch',
-            unique_id: '$deviceid-' + name,
-            name: descFull,
-            icon: icon,
-            entity_category: 'config',
-            optimistic: true,
-        }
-        config['components'][name] = comp
+    addJetField(config: DeviceDiscovery, jetCool: boolean, jetHeat: boolean) {
+        const name = 'jet'
+        config['components'][name] = jetComponent({ cool: jetCool, heat: jetHeat })
 
         this.addField(config, {
-            id: id,
+            id: T.JET,
             name: '',
             comp: name,
             write_xform: (val) => {
@@ -1197,19 +1183,10 @@ export default class Device extends TLVDevice {
         config: DeviceDiscovery,
         id: number,
         name: string,
-        desc: string,
-        icon: string,
+        comp: ComponentInfo & Record<string, unknown>,
         field_name: 'airClean' | 'energySave',
         check_mode?: CheckMode,
     ) {
-        const comp = {
-            platform: 'switch',
-            unique_id: '$deviceid-' + name,
-            name: desc,
-            icon: icon,
-            entity_category: 'config',
-            optimistic: true,
-        }
         config['components'][name] = comp
 
         this.addField(config, {
