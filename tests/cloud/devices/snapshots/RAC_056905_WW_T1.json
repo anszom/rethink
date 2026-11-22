@@ -1,0 +1,72 @@
+{
+  "availability": "online",
+  "config": {
+    "availability": [{ "topic": "$this/availability" }, { "topic": "$rethink/availability" }],
+    "availability_mode": "all",
+    "components": {
+      "airclean": {
+        "command_topic": "$this/airclean/set",
+        "entity_category": "config",
+        "icon": "mdi:air-purifier",
+        "name": "Air purify",
+        "optimistic": true,
+        "platform": "switch",
+        "state_topic": "$this/airclean",
+        "unique_id": "$deviceid-airclean"
+      },
+      "climate": {
+        "current_temperature_topic": "$this/current_temperature",
+        "fan_mode_command_topic": "$this/fan_mode/set",
+        "fan_mode_state_topic": "$this/fan_mode",
+        "fan_modes": ["low", "low-medium", "medium", "medium-high", "high", "auto"],
+        "max_temp": 30,
+        "min_temp": 18,
+        "mode_command_topic": "$this/mode/set",
+        "mode_state_topic": "$this/mode",
+        "modes": ["off", "cool", "dry", "fan_only", "heat", "auto"],
+        "name": null,
+        "platform": "climate",
+        "precision": 0.5,
+        "swing_horizontal_mode_command_topic": "$this/swing_horizontal_mode/set",
+        "swing_horizontal_mode_state_topic": "$this/swing_horizontal_mode",
+        "swing_horizontal_modes": ["1", "2", "3", "4", "5", "1-3", "3-5", "on", "off"],
+        "swing_mode_command_topic": "$this/swing_mode/set",
+        "swing_mode_state_topic": "$this/swing_mode",
+        "swing_modes": ["1", "2", "3", "4", "5", "6", "on", "off"],
+        "temp_step": 1,
+        "temperature_command_topic": "$this/temperature/set",
+        "temperature_state_topic": "$this/temperature",
+        "temperature_unit": "C",
+        "unique_id": "$deviceid-climate"
+      },
+      "jet": {
+        "command_topic": "$this/jet/set",
+        "entity_category": "config",
+        "icon": "mdi:wind-power",
+        "name": "Jet",
+        "optimistic": true,
+        "platform": "switch",
+        "state_topic": "$this/jet",
+        "unique_id": "$deviceid-jet"
+      }
+    },
+    "device": {
+      "identifiers": "$deviceid",
+      "manufacturer": "LG",
+      "model": "RAC_056905_WW",
+      "name": "LG Air Conditioner",
+      "sw_version": "2.6.7_RTOS_3K"
+    },
+    "origin": { "name": "rethink", "support_url": "https://github.com/anszom/rethink" }
+  },
+  "properties": {
+    "airclean": "OFF",
+    "current_temperature": 21,
+    "fan_mode": "high",
+    "jet": "OFF",
+    "mode": "cool",
+    "swing_horizontal_mode": "3",
+    "swing_mode": "on",
+    "temperature": 23
+  }
+}
