@@ -1,0 +1,360 @@
+// Base for the ThinQ2 TLV air conditioners: the climate entity and the init sequence. Models differ
+// by their ACProfile, and by overriding addClimateFields() and addFeatures().
+import TLVDevice from '../tlv_device'
+import { Device as Thinq2Device } from '../../thinq2/device'
+import { DeviceDiscovery, type Connection } from '../../homeassistant'
+import { type Metadata } from '../../thinq'
+import { allowExtendedType } from '@/util/casting'
+import * as TLV from '@/util/tlv'
+import HADevice from '../base'
+import { ACTIONS, FAN_MODES, MODES, OP_MODES } from './enums'
+import * as T from './tags'
+import { climateComponent } from './climate'
+import { tempLimit } from './tlv_entities'
+import { FeatureDescriptions, StateGate, type Requirement } from '../feature_info'
+
+const { COOL, DRY, HEAT, AUTO, FAN, PURIFY_ONLY } = OP_MODES
+
+export type ACProfile = {
+    /** setpoint step, °C */
+    tempStep: number
+}
+
+type PowerModeChangeHook = () => void
+// the operating mode, or off
+export type ModeState = number | 'off'
+
+export default class ACDevice extends TLVDevice {
+    meta: Metadata
+    profile: ACProfile
+    deviceName: string
+    initialValuesReceived: boolean = false
+    powerChangeHooks: PowerModeChangeHook[] = []
+    powerStatePrev?: boolean
+    modeChangeHooks: PowerModeChangeHook[] = []
+    modePrev?: string
+    tlvBlacklistDisableTimer: ReturnType<typeof setTimeout> | undefined
+    increasedQueryIntervalTimeout: ReturnType<typeof setTimeout> | undefined
+    // manual-derived description per entity
+    descriptions = new FeatureDescriptions()
+    // entities that need the AC on, or in some modes
+    modeGate = new StateGate<ModeState>(this, () => {
+        if (!this.getPowerTLV()) return 'off'
+        // PURIFY_ONLY counts as fan mode
+        return this.getModeTLV() === PURIFY_ONLY ? FAN : this.getModeTLV()
+    })
+
+    constructor(
+        HA: Connection,
+        thinq: Thinq2Device,
+        meta: Metadata,
+        profile: ACProfile,
+        name: string = 'LG Air Conditioner',
+    ) {
+        super(HA, thinq)
+        this.meta = meta
+        this.profile = profile
+        this.deviceName = name
+    }
+
+    processTLV(tlvArray: TLV.TLV[]) {
+        super.processTLV(tlvArray)
+        // once per report: power and mode often arrive together
+        this.modeGate.update()
+    }
+
+    // AC switched on, and (optionally) in one of the given modes
+    runningIn(text: string, modes?: number[]): Requirement<ModeState> {
+        return { text, allows: (state) => state !== 'off' && (!modes || modes.includes(state)) }
+    }
+
+    describeFeature(config: DeviceDiscovery, name: string, description: string, req?: Requirement<ModeState>) {
+        this.descriptions.add(config, name, description, req?.text)
+        if (req) this.modeGate.gate(config, name, req)
+    }
+
+    drop() {
+        if (this.tlvBlacklistDisableTimer != undefined) {
+            clearTimeout(this.tlvBlacklistDisableTimer)
+            this.tlvBlacklistDisableTimer = undefined
+        }
+
+        if (this.increasedQueryIntervalTimeout != undefined) {
+            clearTimeout(this.increasedQueryIntervalTimeout)
+            this.increasedQueryIntervalTimeout = undefined
+        }
+
+        super.drop()
+    }
+
+    isCapsResponse(tlvArray: TLV.TLV[]) {
+        return tlvArray.some(({ t }) => t === T.CAPS_EEPROM_CHECKSUM)
+    }
+
+    isValuesResponse(tlvArray: TLV.TLV[]) {
+        return tlvArray.length >= 10 && tlvArray.some(({ t }) => t === T.POWER)
+    }
+
+    valuesReceived() {
+        if (this.initialValuesReceived) return
+        this.initialValuesReceived = true
+
+        // we want to be informed about all TLV changes - set an empty blacklist
+        this.send_custom('setMaskingInfo', 0, { blacklist_tlv: '1200' })
+
+        // give modem some time to process the command before continuing
+        this.tlvBlacklistDisableTimer = setTimeout(() => {
+            this.tlvBlacklistDisableTimer = undefined
+            this.initialValuesReady()
+        }, 500)
+    }
+
+    /** Caps and values are in; a subclass may gather more before calling makeConfig(). */
+    initialValuesReady() {
+        this.makeConfig()
+    }
+
+    makeConfig() {
+        const config: DeviceDiscovery = allowExtendedType({
+            ...HADevice.config(this.meta, { name: this.deviceName }),
+            components: {
+                climate: {
+                    ...climateComponent({
+                        topicPrefix: '$this/climate-',
+                        /* TODO: get allowed op modes from CAPS_OP_MODES */
+                        /* TODO: get from CAPS_FAN_MODES */
+                        fans: FAN_MODES.options,
+                        step: this.profile.tempStep,
+                        precision: this.profile.tempStep,
+                        range: [
+                            tempLimit(this, Math.min, [
+                                T.CAPS_TEMP_MIN_COOL,
+                                T.CAPS_TEMP_MIN_HEAT,
+                                T.CAPS_TEMP_MIN_2EB,
+                            ]) ?? 18,
+                            tempLimit(this, Math.max, [
+                                T.CAPS_TEMP_MAX_COOL,
+                                T.CAPS_TEMP_MAX_HEAT,
+                                T.CAPS_TEMP_MAX_2EC,
+                            ]) ?? 30,
+                        ],
+                    }),
+                    action_topic: '$this/climate-action',
+                },
+            },
+        })
+
+        this.addClimateFields(config)
+        this.addFeatures(config)
+        // after the features, so that their mode hooks run first
+        this.addClimateAction(config)
+
+        this.setConfig(config)
+        this.descriptions.publish(this)
+        this.modeGate.publishAvailability()
+
+        this.query()
+    }
+
+    /** The core climate fields. An override calls super, then adjusts fields_by_id[...]. */
+    addClimateFields(config: DeviceDiscovery) {
+        this.addField(config, {
+            id: T.TEMP_CURRENT,
+            name: 'current_temperature',
+            comp: 'climate',
+            state_topic: 'topic',
+            writable: false,
+            read_xform: (raw) => raw / 2,
+        })
+        this.addField(config, {
+            id: T.POWER,
+            name: 'power',
+            comp: 'climate',
+            readable: false,
+            write_xform: (val) => (val === 'ON' ? 1 : 0),
+            /*  POWER is not necessary for ON but does not seem to hurt either */
+            write_attach: (raw) => (raw ? [T.OP_MODE, T.WIND_STRENGTH, T.TEMP_TARGET] : []),
+            read_xform: (raw) => (raw ? 'ON' : 'OFF'),
+            read_callback: (val) => {
+                /*
+                 * Update 'mode' instead.
+                 *
+                 * This means that power state change will effectively also
+                 * call mode change hooks since mode will switch between 'off'
+                 * and the actual set mode.
+                 */
+                this.processKeyValue(T.OP_MODE, this.raw_clip_state[T.OP_MODE])
+
+                /*
+                 * Call these hooks only after updating 'mode' in case
+                 * they depend on it being correctly set.
+                 */
+                const powerState = val === 'ON'
+                if (this.powerStatePrev !== powerState) for (const hook of this.powerChangeHooks) hook()
+                this.powerStatePrev = powerState
+
+                return false
+            },
+        })
+
+        this.addField(config, {
+            id: T.OP_MODE,
+            name: 'mode',
+            comp: 'climate',
+            read_xform: (raw) => {
+                if (this.getPowerTLV() === 0) return 'off'
+                // behaves like fan mode with air purify on
+                if (raw === PURIFY_ONLY) return 'fan_only'
+                return MODES.map(raw)
+            },
+            read_callback: (val) => {
+                if (typeof val !== 'string') return true
+                // fan <-> PURIFY_ONLY is not a change here; nothing needs to tell them apart
+                if (this.modePrev !== val) for (const hook of this.modeChangeHooks) hook()
+                this.modePrev = val
+                return true
+            },
+            write_xform: (val) => {
+                if (val === 'off') {
+                    // Call function power with value OFF
+                    this.setProperty('climate-power', 'OFF')
+                    return null
+                }
+                const mode = MODES.unmap(val)
+                // a mode write also switches the unit on, see write_attach
+                if (mode !== undefined) this.raw_clip_state[T.POWER] = 1
+                return mode
+            },
+            // most models need POWER to switch on with a mode write; harmless on those that don't
+            write_attach: [T.POWER, T.WIND_STRENGTH, T.TEMP_TARGET],
+        })
+
+        this.addField(config, {
+            id: T.WIND_STRENGTH,
+            name: 'fan_mode',
+            comp: 'climate',
+            read_xform: (raw) => FAN_MODES.map(raw),
+            write_xform: (val) => FAN_MODES.unmap(val),
+            write_attach: [T.OP_MODE, T.TEMP_TARGET],
+        })
+
+        this.addField(config, {
+            id: T.TEMP_TARGET,
+            name: 'temperature',
+            comp: 'climate',
+            read_xform: (raw) => raw / 2,
+            write_xform: (val) => Math.round(Number(val) * 2),
+            write_attach: [T.OP_MODE, T.WIND_STRENGTH],
+        })
+    }
+
+    /** The model's features. An override calls super. */
+    addFeatures(config: DeviceDiscovery) {}
+
+    addClimateAction(config: DeviceDiscovery) {
+        const iduRunning = this.getIDUActionRunningTLVNum()
+        if (iduRunning != null) {
+            this.addField(
+                config,
+                {
+                    id: iduRunning,
+                    name: 'action',
+                    comp: 'climate',
+                    read_callback: (val) => {
+                        this.updateClimateAction()
+                        return false
+                    },
+                },
+                false,
+            )
+        }
+
+        this.modeChangeHooks.push(() => {
+            this.updateClimateAction()
+        })
+    }
+
+    updateClimateAction() {
+        // also updates query interval
+        const modeTLV = this.getModeTLV()
+
+        let iduRunning = true
+        const iduRunningTLVNum = this.getIDUActionRunningTLVNum()
+        if (iduRunningTLVNum != null) {
+            iduRunning = this.raw_clip_state[iduRunningTLVNum] !== 0
+        }
+
+        let action: string | undefined = undefined
+        let increaseQueryInterval = false
+        if (this.getPowerTLV() === 0) {
+            action = 'off'
+        } else if ((modeTLV === COOL || modeTLV === DRY || modeTLV === HEAT || modeTLV === AUTO) && !iduRunning) {
+            action = 'idle'
+        } else if (modeTLV === PURIFY_ONLY) {
+            // fan and purifier only, the compressor is off
+            action = 'fan'
+        } else if (modeTLV === AUTO) {
+            // TODO: figure out how to detect the actual running mode in Auto
+            // For now, clear the reported action.
+            action = 'None'
+            increaseQueryInterval = true // assume it is running
+        } else {
+            action = ACTIONS.map(modeTLV)
+            increaseQueryInterval = action != null && action !== 'fan'
+        }
+
+        if (action != null) this.publishProperty('climate-action', action)
+        this.updateQueryInterval(increaseQueryInterval)
+    }
+
+    updateQueryInterval(increaseQueryInterval: boolean) {
+        if (increaseQueryInterval) {
+            if (this.increasedQueryIntervalTimeout != undefined) {
+                clearTimeout(this.increasedQueryIntervalTimeout)
+                this.increasedQueryIntervalTimeout = undefined
+            }
+
+            /*
+             * When in one of active modes update more frequently
+             * since parameters can change rapidly:
+             * every a bit less than half a minute.
+             *
+             * This matches the observed ODU parameter recalculation intervals:
+             * compressor Hz - every 30 seconds,
+             * EEV openings - every 30 seconds during transient periods.
+             */
+            this.setQueryInterval((30 - 2) * 1000)
+        } else if (this.increasedQueryIntervalTimeout == null) {
+            /*
+             * Reset to the default interval after 15 minutes,
+             * hopefully things returned to steady idle state by this time.
+             */
+            this.increasedQueryIntervalTimeout = setTimeout(
+                () => {
+                    this.increasedQueryIntervalTimeout = undefined
+                    this.setQueryInterval()
+                },
+                15 * 60 * 1000,
+            )
+        }
+    }
+
+    getPowerTLV() {
+        return this.raw_clip_state[T.POWER]
+    }
+
+    getModeTLV() {
+        return this.raw_clip_state[T.OP_MODE]
+    }
+
+    getIDUActionRunningTLVNum() {
+        if (this.raw_clip_state[T.IDU_THERMO_ON] != null) {
+            return T.IDU_THERMO_ON
+        }
+        if (this.raw_clip_state[T.IDU_RUNNING_ALT] != null) {
+            return T.IDU_RUNNING_ALT
+        }
+
+        return undefined
+    }
+}

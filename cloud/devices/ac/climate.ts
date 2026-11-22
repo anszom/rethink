@@ -14,13 +14,23 @@ export type ClimateOptions = {
     range: [min: number, max: number]
 }
 
+const topics = (topicPrefix: string, name: string) => ({
+    [name + '_state_topic']: topicPrefix + name,
+    [name + '_command_topic']: topicPrefix + name + '/set',
+})
+
+/** The swing part of the `climate` component, to merge into one built without it. */
+export function climateSwing(opts: Pick<ClimateOptions, 'topicPrefix' | 'swing' | 'swingH'>) {
+    return {
+        ...(opts.swing ? { swing_modes: opts.swing, ...topics(opts.topicPrefix, 'swing_mode') } : {}),
+        ...(opts.swingH
+            ? { swing_horizontal_modes: opts.swingH, ...topics(opts.topicPrefix, 'swing_horizontal_mode') }
+            : {}),
+    }
+}
+
 /** The `climate` component, with the state and command topics of its properties. */
 export function climateComponent(opts: ClimateOptions): ClimateComponent & Record<string, unknown> {
-    const topics = (name: string, writable = true) => ({
-        [name + '_state_topic']: opts.topicPrefix + name,
-        ...(writable ? { [name + '_command_topic']: opts.topicPrefix + name + '/set' } : {}),
-    })
-
     return {
         platform: 'climate',
         unique_id: '$deviceid-climate',
@@ -31,13 +41,12 @@ export function climateComponent(opts: ClimateOptions): ClimateComponent & Recor
         min_temp: opts.range[0],
         max_temp: opts.range[1],
         ...(opts.modes ? { modes: opts.modes } : {}),
-        ...topics('mode'),
+        ...topics(opts.topicPrefix, 'mode'),
         current_temperature_topic: opts.topicPrefix + 'current_temperature',
-        ...topics('temperature'),
+        ...topics(opts.topicPrefix, 'temperature'),
         fan_modes: opts.fans,
-        ...topics('fan_mode'),
-        ...(opts.swing ? { swing_modes: opts.swing, ...topics('swing_mode') } : {}),
-        ...(opts.swingH ? { swing_horizontal_modes: opts.swingH, ...topics('swing_horizontal_mode') } : {}),
+        ...topics(opts.topicPrefix, 'fan_mode'),
+        ...climateSwing(opts),
     }
 }
 
