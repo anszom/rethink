@@ -42,6 +42,7 @@
         "min_temp": 16,
         "mode_command_topic": "$this/climate-mode/set",
         "mode_state_topic": "$this/climate-mode",
+        "modes": ["off", "cool", "dry", "fan_only", "heat", "auto"],
         "name": null,
         "platform": "climate",
         "power_command_topic": "$this/climate-power/set",

@@ -146,7 +146,8 @@ export default class ACDevice extends TLVDevice {
                 climate: {
                     ...climateComponent({
                         topicPrefix: '$this/climate-',
-                        /* TODO: get allowed op modes from CAPS_OP_MODES */
+                        // the advertised modes that have an HA mode; AI, AIRCLEAN and ENERGY_SAVING have none
+                        modes: ['off', ...MODES.options.filter((mode) => this.caps.modes.includes(MODES.unmap(mode)!))],
                         /* TODO: get from CAPS_FAN_MODES */
                         fans: FAN_MODES.options,
                         step: this.profile.tempStep,
