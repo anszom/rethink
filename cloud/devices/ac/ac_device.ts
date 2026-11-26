@@ -14,6 +14,7 @@ import { ACCaps, bits, type RawCaps } from './caps'
 import { FeatureDescriptions, StateGate, type Requirement } from '../feature_info'
 import { swing } from './features/swing'
 import { jet } from './features/jet'
+import { modeSwitches } from './features/mode_switches'
 
 const { COOL, DRY, HEAT, AUTO, FAN, PURIFY_ONLY } = OP_MODES
 
@@ -38,15 +39,14 @@ export const DEFAULT_FALLBACK_CAPS: RawCaps = {
 }
 
 /**
- * Adds a feature's entities and fields, and any power/mode hooks it needs. Checks dev.caps itself and
- * adds nothing if the unit lacks the feature.
+ * Adds a feature's entities and fields (modeGate fields for those bound to the mode). Checks dev.caps
+ * itself and adds nothing if the unit lacks the feature.
  */
 export type ACFeature = (dev: ACDevice, config: DeviceDiscovery) => void
 
 // applied to every model, see addFeatures
-const DEFAULT_FEATURES: ACFeature[] = [swing, jet]
+const DEFAULT_FEATURES: ACFeature[] = [swing, jet, modeSwitches]
 
-type PowerModeChangeHook = () => void
 // the operating mode, or off
 export type ModeState = number | 'off'
 
@@ -57,9 +57,6 @@ export default class ACDevice extends TLVDevice {
     // decoded from the caps reply, see capabilityReceived
     caps!: ACCaps
     initialValuesReceived: boolean = false
-    powerChangeHooks: PowerModeChangeHook[] = []
-    powerStatePrev?: boolean
-    modeChangeHooks: PowerModeChangeHook[] = []
     modePrev?: string
     tlvBlacklistDisableTimer: ReturnType<typeof setTimeout> | undefined
     increasedQueryIntervalTimeout: ReturnType<typeof setTimeout> | undefined
@@ -175,7 +172,6 @@ export default class ACDevice extends TLVDevice {
 
         this.addClimateFields(config)
         this.addFeatures(config)
-        // after the features, so that their mode hooks run first
         this.addClimateAction(config)
 
         this.setConfig(config)
@@ -208,20 +204,11 @@ export default class ACDevice extends TLVDevice {
                 /*
                  * Update 'mode' instead.
                  *
-                 * This means that power state change will effectively also
-                 * call mode change hooks since mode will switch between 'off'
-                 * and the actual set mode.
+                 * This means that a power state change also counts as a mode
+                 * change, since mode switches between 'off' and the actual
+                 * set mode.
                  */
                 this.processKeyValue(T.OP_MODE, this.raw_clip_state[T.OP_MODE])
-
-                /*
-                 * Call these hooks only after updating 'mode' in case
-                 * they depend on it being correctly set.
-                 */
-                const powerState = val === 'ON'
-                if (this.powerStatePrev !== powerState) for (const hook of this.powerChangeHooks) hook()
-                this.powerStatePrev = powerState
-
                 return false
             },
         })
@@ -239,7 +226,7 @@ export default class ACDevice extends TLVDevice {
             read_callback: (val) => {
                 if (typeof val !== 'string') return true
                 // fan <-> PURIFY_ONLY is not a change here; nothing needs to tell them apart
-                if (this.modePrev !== val) for (const hook of this.modeChangeHooks) hook()
+                if (this.modePrev !== val) this.updateClimateAction()
                 this.modePrev = val
                 return true
             },
@@ -302,10 +289,7 @@ export default class ACDevice extends TLVDevice {
                 false,
             )
         }
-
-        this.modeChangeHooks.push(() => {
-            this.updateClimateAction()
-        })
+        // also updated on each mode change, see the OP_MODE field
     }
 
     updateClimateAction() {

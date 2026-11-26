@@ -5,6 +5,7 @@ import type { Metadata } from '@/cloud/thinq'
 import { MockHAConnection, MockThinq2Device, buf, hex } from '@/tests/helpers/mocks'
 import { enableMockTimers, tickMockTimers } from '@/tests/helpers/timers'
 import { assertSnapshot } from '@/tests/helpers/snapshot'
+import * as TLV from '@/util/tlv'
 
 const DEVICE_ID = 'test-id'
 const MODEL_ID = 'RAC_056905_WW'
@@ -95,6 +96,16 @@ function buildReadyDevice(t: import('node:test').TestContext) {
     thinq.resetRecorder()
     return { ha, thinq, dev }
 }
+
+/** A device notification carrying the given TLVs (the CRC is not checked). */
+function notify(...tlv: [number, number][]) {
+    const body = Buffer.from(TLV.build(tlv.map(([t, v]) => ({ t, v }))))
+    return Buffer.concat([Buffer.from([0, 0, 4, 0, 0, 0, 0x87, 2, 4, 0, body.length]), body, Buffer.from([0, 0])])
+}
+
+/** The TLVs of each frame sent to the unit. */
+const tlvsSent = (thinq: MockThinq2Device) =>
+    thinq.outbox.map((b) => TLV.parse(b.subarray(11, b.length - 2)).map(({ t, v }) => [t, v]))
 
 describe(MODEL_ID, () => {
     test('verified S4NW12JA31A exposes and reports the display light', (t) => {
@@ -210,6 +221,24 @@ describe(MODEL_ID, () => {
         dev.drop()
     })
 
+    test('energysave is held outside cool and re-sent on entering cool', (t) => {
+        const { ha, thinq, dev } = buildReadyDevice(t)
+        const sentTLVs = () => tlvsSent(thinq)
+
+        ha.setProperty(DEVICE_ID, 'energysave', 'command', 'ON') // in heat
+        assert.deepEqual(sentTLVs(), [])
+
+        thinq.emit('data', notify([0x1f9, 0]))
+        assert.deepEqual(sentTLVs(), [[[0x20d, 1]]])
+
+        thinq.resetRecorder()
+        thinq.emit('data', notify([0x1f9, 4]))
+        thinq.emit('data', notify([0x1f9, 0]))
+        assert.deepEqual(sentTLVs(), [[[0x20d, 1]]])
+
+        dev.drop()
+    })
+
     test('HA write climate-mode=fan_only emits expected bytes', (t) => {
         const { thinq, dev, ha } = buildReadyDevice(t)
         // Pre-state observed in the capture at the moment of this write.
@@ -291,6 +320,33 @@ describe(MODEL_ID, () => {
             new URL('snapshots/RAC_056905_WW.S4NW12JA31A.json', import.meta.url),
             ha.devices[DEVICE_ID],
         )
+        dev.drop()
+    })
+
+    test('Jet follows the mode and is re-sent on entering a Jet mode', (t) => {
+        // the captured caps advertise Jet in cool and heat; the unit is on, in heat
+        const { ha, thinq, dev } = buildReadyDevice(t)
+
+        ha.setProperty(DEVICE_ID, 'jet', 'command', 'ON')
+        assert.deepEqual(tlvsSent(thinq), [[[0x323, 2]]])
+
+        thinq.resetRecorder()
+        thinq.emit('data', notify([0x1f9, 0])) // to cool: the cool code
+        assert.deepEqual(tlvsSent(thinq), [[[0x323, 1]]])
+
+        thinq.resetRecorder()
+        thinq.emit('data', notify([0x1f9, 2])) // fan: no Jet, nothing sent
+        thinq.emit('data', notify([0x1f7, 0]))
+        assert.deepEqual(tlvsSent(thinq), [])
+        thinq.emit('data', notify([0x1f7, 1], [0x1f9, 0]))
+        assert.deepEqual(tlvsSent(thinq), [[[0x323, 1]]])
+
+        // a reading outside a Jet mode is ignored
+        thinq.emit('data', notify([0x323, 1]))
+        assert.equal(ha.getProperty(DEVICE_ID, 'jet', 'state'), 'ON')
+        thinq.emit('data', notify([0x1f9, 2], [0x323, 0]))
+        assert.equal(ha.getProperty(DEVICE_ID, 'jet', 'state'), 'ON')
+
         dev.drop()
     })
 })

@@ -6,7 +6,6 @@ import { allowExtendedType } from '@/util/casting'
 import { racAirTemp, racPipeTemp } from './ac/ac_tables'
 import { AUTODRY_FAN_MODES, ENERGY_LIMITS, OP_MODES } from './ac/enums'
 import * as T from './ac/tags'
-import { airPurifyComponent } from './ac/climate'
 import {
     addConfigSwitchField,
     addOptionalSensorField,
@@ -45,10 +44,7 @@ const DISPLAY_LIGHT_EEPROM_CHECKSUMS = new Map([
 // 0x4dfa / 0x690457
 // 0x4d87 / 0x690409 (DC12RT)
 
-type CheckMode = (arg: number) => boolean
 export default class Device extends ACDevice {
-    airClean: boolean | undefined
-    energySave: boolean | undefined
     filterUsedTime: number = 0
     filterLifeTime: number = 0
     filterChangedDate: number = 0
@@ -285,10 +281,6 @@ export default class Device extends ACDevice {
         )
 
         const racMode = caps.racMode
-        if (racMode & T.RAC_MODE_AIRCLEAN) {
-            this.addModeDependentConfigSwitchField(config, T.AIRCLEAN, 'airclean', airPurifyComponent(), 'airClean')
-        }
-
         const reserve = caps.reserve
         if (reserve & T.RESERVE_SLEEP_TIMER) {
             // 15h - displayed in hex as "FH"
@@ -299,25 +291,6 @@ export default class Device extends ACDevice {
         if (reserve & (T.RESERVE_ONOFF_TIMER | T.RESERVE_TIMEBS_ONOFF)) {
             addTimerField(this, config, T.START_TIMER, 'starttimer', 'Turn-on timer', 'mdi:timer-play', 24)
             addTimerField(this, config, T.STOP_TIMER, 'stoptimer', 'Turn-off timer', 'mdi:timer-stop', 24)
-        }
-
-        if (racMode & T.RAC_MODE_ENERGY_SAVE) {
-            // Can be enabled only when running in the cooling mode
-            this.addModeDependentConfigSwitchField(
-                config,
-                T.ENERGY_SAVE,
-                'energysave',
-                {
-                    platform: 'switch',
-                    unique_id: '$deviceid-energysave',
-                    name: 'Energy saving',
-                    icon: 'mdi:flower',
-                    entity_category: 'config',
-                    optimistic: true,
-                },
-                'energySave',
-                (mode) => mode === COOL,
-            )
         }
 
         // AIAUTODRY: AUTODRY is the user setting (0=off, 255=on), not a status
@@ -752,75 +725,5 @@ export default class Device extends ACDevice {
         }
         for (const name of ['starttimer', 'stoptimer'])
             this.describeFeature(config, name, 'Turns the AC on or off after the set time (up to 24 h).')
-
-        // Energy saving (DC12RT and similar, RAC_MODE_ENERGY_SAVE): Cooling only
-        this.describeFeature(
-            config,
-            'energysave',
-            'Energy saving: reduces the power input, which also reduces cooling capacity. The choice is re-applied ' +
-                'whenever the AC is back in Cooling.',
-            this.runningIn('AC on, in Cooling', [COOL]),
-        )
-
-        // Air purify (ionizer): can be set any time, applied once the AC runs
-        this.describeFeature(
-            config,
-            'airclean',
-            'Air purify: the ionizer reduces bacteria and other substances in the air. Set it any time; it is ' +
-                'applied while the AC runs.',
-        )
-    }
-
-    addModeDependentConfigSwitchField(
-        config: DeviceDiscovery,
-        id: number,
-        name: string,
-        comp: ComponentInfo & Record<string, unknown>,
-        field_name: 'airClean' | 'energySave',
-        check_mode?: CheckMode,
-    ) {
-        config['components'][name] = comp
-
-        this.addField(config, {
-            id: id,
-            name: '',
-            comp: name,
-            write_xform: (val) => (val === 'ON' ? 1 : 0),
-            read_xform: (raw) => (raw ? 'ON' : 'OFF'),
-            read_callback: (val) => {
-                // Ignore read value if not running
-                const powerTLV = this.getPowerTLV()
-                if (powerTLV === 0 || powerTLV == null) return false
-
-                // Ignore read value if not in the right mode
-                if (!!check_mode && !check_mode(this.getModeTLV())) return false
-
-                this[field_name] = val === 'ON'
-                return true
-            },
-            write_callback: (val) => {
-                this[field_name] = val === 1
-
-                // No need to write the value if not running in the right mode
-                return this.getPowerTLV() !== 0 && (!check_mode || check_mode(this.getModeTLV()))
-            },
-        })
-
-        if (!!check_mode) {
-            this.modeChangeHooks.push(() => {
-                if (this[field_name] === undefined) return
-                this.setProperty(name + '-', this[field_name] ? 'ON' : 'OFF')
-            })
-        } else {
-            this.powerChangeHooks.push(() => {
-                if (this[field_name] === undefined) return
-                if (this.getPowerTLV() === 0) return
-                /*
-                 * This value needs to be written at each power up,
-                 * but in a separate message.
-                 */
-                this.setProperty(name + '-', this[field_name] ? 'ON' : 'OFF')
-            })
-        }
     }
 }

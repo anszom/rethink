@@ -35,6 +35,20 @@ export class FeatureDescriptions {
 /** A set of device states, described for the user. */
 export type Requirement<T> = { text: string; allows: (state: T) => boolean }
 
+export type GatedFieldOptions = {
+    /**
+     * Whether HA greys the entity out while the requirement is not met (default true). Without it, a
+     * value set meanwhile is only remembered, for a setting the user may change any time.
+     */
+    gateAvailability?: boolean
+    /**
+     * With `remember`: re-send only when the state goes from one the requirement refuses to one it
+     * allows (off -> on, say), not on every change between allowed states. For settings whose
+     * re-sending is not known to be silent.
+     */
+    resendOnEdges?: boolean
+}
+
 /**
  * Gates entities on one piece of device state (e.g. an AC's mode, with off as one of the values).
  * Gated entities get an availability topic, so HA greys them out while their requirement is not
@@ -44,7 +58,7 @@ export class StateGate<T> {
     private prev: { state: T } | undefined
     private readonly gated: Record<string, Requirement<T>> = {}
     // settings to re-send when the state changes, see addField
-    private readonly remembered: { name: string; req: Requirement<T>; value?: string }[] = []
+    private readonly remembered: { name: string; req: Requirement<T>; onEdges: boolean; value?: string }[] = []
 
     constructor(
         private readonly dev: TLVDevice,
@@ -76,11 +90,15 @@ export class StateGate<T> {
 
     update() {
         const state = this.read()
-        if (this.prev && this.prev.state === state) return
+        const prev = this.prev
+        if (prev && prev.state === state) return
         this.prev = { state }
 
-        for (const { name, req, value } of this.remembered)
-            if (value !== undefined && req.allows(state)) this.dev.setProperty(name + '-', value)
+        for (const { name, req, value, onEdges } of this.remembered) {
+            if (value === undefined || !req.allows(state)) continue
+            if (onEdges && prev && req.allows(prev.state)) continue
+            this.dev.setProperty(name + '-', value)
+        }
         this.publishAvailability()
     }
 
@@ -97,8 +115,9 @@ export class StateGate<T> {
         xform: Pick<FieldDefinition, 'read_xform' | 'write_xform'>,
         remember: boolean,
         req: Requirement<T>,
+        opts: GatedFieldOptions = {},
     ) {
-        const memory = { name, req, value: undefined as string | undefined }
+        const memory = { name, req, onEdges: !!opts.resendOnEdges, value: undefined as string | undefined }
         if (remember) this.remembered.push(memory)
 
         config['components'][name] = allowExtendedType<ComponentInfo, ComponentInfo & Record<string, unknown>>({
@@ -108,7 +127,7 @@ export class StateGate<T> {
             ...component,
             ...(remember ? { optimistic: true } : {}),
         })
-        this.gate(config, name, req)
+        if (opts.gateAvailability ?? true) this.gate(config, name, req)
 
         this.dev.addField(config, {
             id: id,

@@ -178,6 +178,28 @@ describe('RAC_056905_WW H09S1D (fw 0x55703)', () => {
         dev.drop()
     })
 
+    test('air purify is held while off and re-sent only at power-on', (t) => {
+        const { ha, thinq, dev } = buildReadyDevice(t, H09S1D_CAPS_RESPONSE_HEX, H09S1D_QUERY_RESPONSE_HEX)
+        const sentTLVs = () =>
+            thinq.outbox.map((b) => TLV.parse(b.subarray(11, b.length - 2)).map(({ t, v }) => [t, v]))
+
+        ha.setProperty(DEVICE_ID, 'airclean', 'command', 'ON')
+        assert.deepEqual(sentTLVs(), [], 'not sent while off')
+
+        thinq.emit('data', notify([0x1f7, 1], [0x1f9, 0]))
+        assert.deepEqual(sentTLVs(), [[[0x20f, 1]]])
+
+        thinq.resetRecorder()
+        thinq.emit('data', notify([0x1f9, 4])) // a mode change while on
+        assert.deepEqual(sentTLVs(), [])
+
+        thinq.emit('data', notify([0x1f7, 0]))
+        thinq.emit('data', notify([0x1f7, 1]))
+        assert.deepEqual(sentTLVs(), [[[0x20f, 1]]])
+
+        dev.drop()
+    })
+
     test('energy limit is not sent when power and mode arrive in one report', (t) => {
         const { ha, thinq, dev } = buildReadyDevice(t, H09S1D_CAPS_RESPONSE_HEX, H09S1D_QUERY_RESPONSE_HEX)
         thinq.emit('data', notify([0x1f9, 0])) // still off, in cool

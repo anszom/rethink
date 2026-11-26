@@ -219,4 +219,48 @@ describe('StateGate.addField', () => {
         setState(HEAT)
         assert.deepEqual(sent(), [[[ID, 0]]])
     })
+
+    test('without gateAvailability, the entity is not gated but reads and writes still are', () => {
+        const { dev, config, comp, prop, sent, gate, setState } = makeDevice()
+        gate.addField(config, ID, 'x', {}, onOff, true, anyOn, { gateAvailability: false })
+
+        assert.equal(comp('x').availability, undefined)
+        setState('off')
+        assert.equal(prop('x-available'), undefined)
+
+        dev.processKeyValue(ID, 1)
+        assert.equal(prop('x-'), undefined)
+        dev.setProperty('x-', 'ON') // held while off
+        assert.deepEqual(sent(), [])
+
+        setState(COOL)
+        assert.deepEqual(sent(), [[[ID, 1]]])
+    })
+
+    test('with resendOnEdges, the value is re-sent only on entering an accepted state', () => {
+        const { dev, thinq, config, sent, gate, setState } = makeDevice()
+        gate.addField(config, ID, 'x', {}, onOff, true, anyOn, { resendOnEdges: true })
+
+        setState('off')
+        dev.setProperty('x-', 'ON')
+        setState(COOL)
+        assert.deepEqual(sent(), [[[ID, 1]]])
+
+        thinq.resetRecorder()
+        setState(HEAT) // accepted before and after: not sent
+        assert.deepEqual(sent(), [])
+
+        setState('off')
+        setState(HEAT)
+        assert.deepEqual(sent(), [[[ID, 1]]])
+    })
+
+    test('with resendOnEdges, the first report counts as an edge', () => {
+        const { dev, config, sent, gate, setState } = makeDevice()
+        gate.addField(config, ID, 'x', {}, onOff, true, anyOn, { resendOnEdges: true })
+
+        dev.setProperty('x-', 'ON') // before any report: the state reads 'off'
+        setState(COOL)
+        assert.deepEqual(sent(), [[[ID, 1]]])
+    })
 })
