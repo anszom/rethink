@@ -281,18 +281,6 @@ export default class Device extends ACDevice {
         )
 
         const racMode = caps.racMode
-        const reserve = caps.reserve
-        if (reserve & T.RESERVE_SLEEP_TIMER) {
-            // 15h - displayed in hex as "FH"
-            addTimerField(this, config, T.SLEEP_TIMER, 'sleeptimer', 'Sleep timer', 'mdi:bed-clock', 15)
-        }
-
-        // ONOFF_TIMER, or TIMEBS_ONOFF: units advertising the latter (H09S1D) accept the same relative timers
-        if (reserve & (T.RESERVE_ONOFF_TIMER | T.RESERVE_TIMEBS_ONOFF)) {
-            addTimerField(this, config, T.START_TIMER, 'starttimer', 'Turn-on timer', 'mdi:timer-play', 24)
-            addTimerField(this, config, T.STOP_TIMER, 'stoptimer', 'Turn-off timer', 'mdi:timer-stop', 24)
-        }
-
         // AIAUTODRY: AUTODRY is the user setting (0=off, 255=on), not a status
         const autoDrySetting = caps.has('racModeExt2', T.RAC_MODE_EXT2_AIAUTODRY)
 
@@ -707,23 +695,5 @@ export default class Device extends ACDevice {
                 'displaylight',
                 'The indoor unit display. Off is the "Light Off" function; a remote button press lights it briefly.',
             )
-
-        // Requirements of the long-standing features, per the owner's manuals (DC12RT and H09S1D)
-
-        // the sleep timer can only be set while the AC is on
-        if (this.fields_by_id[T.SLEEP_TIMER]) {
-            const whileOn = this.runningIn('AC on')
-            const hours = caps.has('reserve', T.RESERVE_SLEEP_TIMER_12H) ? 12 : 7
-            this.fields_by_id[T.SLEEP_TIMER].write_callback = () => this.modeGate.met(whileOn)
-            this.describeFeature(
-                config,
-                'sleeptimer',
-                `Turns the AC off after the set time (the remote allows up to ${hours} h). In Cooling it raises the ` +
-                    'temperature by up to 2 °C for a more comfortable sleep.',
-                whileOn,
-            )
-        }
-        for (const name of ['starttimer', 'stoptimer'])
-            this.describeFeature(config, name, 'Turns the AC on or off after the set time (up to 24 h).')
     }
 }
