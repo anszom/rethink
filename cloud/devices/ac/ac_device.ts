@@ -17,6 +17,7 @@ import { jet } from './features/jet'
 import { timers } from './features/timers'
 import { autodry } from './features/autodry'
 import { powerMeter } from './features/power_meter'
+import { diagnostics } from './features/diagnostics'
 import { modeSwitches } from './features/mode_switches'
 
 const { COOL, DRY, HEAT, AUTO, FAN, PURIFY_ONLY } = OP_MODES
@@ -48,7 +49,7 @@ export const DEFAULT_FALLBACK_CAPS: RawCaps = {
 export type ACFeature = (dev: ACDevice, config: DeviceDiscovery) => void
 
 // applied to every model, see addFeatures
-const DEFAULT_FEATURES: ACFeature[] = [swing, jet, modeSwitches, timers, autodry, powerMeter]
+const DEFAULT_FEATURES: ACFeature[] = [swing, jet, modeSwitches, timers, autodry, powerMeter, diagnostics]
 
 // the operating mode, or off
 export type ModeState = number | 'off'
