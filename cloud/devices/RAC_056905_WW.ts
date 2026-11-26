@@ -1,18 +1,12 @@
 import ACDevice from './ac/ac_device'
 import { Device as Thinq2Device } from '../thinq2/device'
-import { ComponentInfo, DeviceDiscovery, tombstone, type Connection } from '../homeassistant'
+import { ComponentInfo, DeviceDiscovery, type Connection } from '../homeassistant'
 import { type Metadata } from '../thinq'
 import { allowExtendedType } from '@/util/casting'
 import { racAirTemp, racPipeTemp } from './ac/ac_tables'
-import { AUTODRY_FAN_MODES, ENERGY_LIMITS, OP_MODES } from './ac/enums'
+import { ENERGY_LIMITS, OP_MODES } from './ac/enums'
 import * as T from './ac/tags'
-import {
-    addConfigSwitchField,
-    addOptionalSensorField,
-    addOptionalSensorTempField,
-    addSelectField,
-    addTimerField,
-} from './ac/tlv_entities'
+import { addConfigSwitchField, addOptionalSensorField, addOptionalSensorTempField } from './ac/tlv_entities'
 
 const { COOL, FAN, HEAT } = OP_MODES
 
@@ -281,74 +275,6 @@ export default class Device extends ACDevice {
         )
 
         const racMode = caps.racMode
-        // AIAUTODRY: AUTODRY is the user setting (0=off, 255=on), not a status
-        const autoDrySetting = caps.has('racModeExt2', T.RAC_MODE_EXT2_AIAUTODRY)
-
-        if (racMode & T.RAC_MODE_AUTODRY && autoDrySetting) {
-            config['components']['autodry'] = tombstone('binary_sensor')
-            addConfigSwitchField(this, config, T.AUTODRY, 'autodrysetting', 'Auto dry', 'mdi:hair-dryer', 255)
-
-            addOptionalSensorField(
-                this,
-                config,
-                T.AUTODRY_REMAIN,
-                'autodryremain',
-                'Auto dry remaining',
-                'mdi:hair-dryer-outline',
-                { unit_of_measurement: '%', suggested_display_precision: 0 },
-            )
-
-            if (caps.autoDryFans.length) {
-                const supported = AUTODRY_FAN_MODES.options.filter((opt) =>
-                    caps.autoDryFans.includes(AUTODRY_FAN_MODES.unmap(opt)!),
-                )
-                addSelectField(
-                    this,
-                    config,
-                    T.AUTODRY_FAN,
-                    'autodryfan',
-                    'Auto dry fan',
-                    'mdi:fan',
-                    supported,
-                    AUTODRY_FAN_MODES,
-                )
-            }
-        } else if (racMode & T.RAC_MODE_AUTODRY) {
-            const compADry = {
-                platform: 'binary_sensor',
-                unique_id: '$deviceid-autodry',
-                name: 'Auto dry',
-                icon: 'mdi:hair-dryer',
-                entity_category: 'diagnostic',
-            }
-            const compADryRem = {
-                platform: 'sensor',
-                unique_id: '$deviceid-autodryremain',
-                name: 'Auto dry remaining',
-                icon: 'mdi:hair-dryer-outline',
-                unit_of_measurement: '%',
-                suggested_display_precision: 0,
-                entity_category: 'diagnostic',
-            }
-            config['components']['autodry'] = compADry
-            config['components']['autodryremain'] = compADryRem
-
-            this.addField(config, {
-                id: T.AUTODRY,
-                name: '',
-                comp: 'autodry',
-                writable: false,
-                read_xform: (raw) => (raw ? 'ON' : 'OFF'),
-            })
-
-            this.addField(config, {
-                id: T.AUTODRY_REMAIN,
-                name: '',
-                comp: 'autodryremain',
-                writable: false,
-            })
-        }
-
         // RAC_88_DISPLAY_CONTROL is the only display bit of the H09S1DA, which also uses the inverted
         // polarity (0 = on). If other units with it turn out to behave the same, they may not need the allowlist.
         const on = DISPLAY_LIGHT_EEPROM_CHECKSUMS.get(caps.eepromChecksum!)
@@ -679,15 +605,6 @@ export default class Device extends ACDevice {
         // Absence detection (miscFuncState.absencePowerSaving / absenceDetectionTime, 0x1f0 / 0x1ef) is not
         // exposed: it needs the human detecting (radar) sensor, which units like the H09S1DA (modelJSON
         // support.vision = NON) lack, although they accept and report the values.
-
-        // Auto Clean+ (auto dry) and its fan, see the RAC_MODE_AUTODRY block
-        this.describeFeature(
-            config,
-            'autodrysetting',
-            'Auto Clean+: after Cooling or Dry, dries the inside of the indoor unit for up to 20 minutes to ' +
-                'prevent moisture and odours. Can be set with the AC off.',
-        )
-        this.describeFeature(config, 'autodryfan', 'Fan speed used while Auto Clean+ dries the indoor unit.')
 
         if (!this.descriptions.has('displaylight') && config['components']['displaylight'])
             this.describeFeature(
