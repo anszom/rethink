@@ -5,6 +5,7 @@ import { type Metadata } from '../thinq'
 import { allowExtendedType } from '@/util/casting'
 import { ENERGY_LIMITS, OP_MODES } from './ac/enums'
 import * as T from './ac/tags'
+import { displayLight } from './ac/features/display'
 import { addConfigSwitchField } from './ac/tlv_entities'
 
 const { COOL, FAN, HEAT } = OP_MODES
@@ -174,16 +175,7 @@ export default class Device extends ACDevice {
         // polarity (0 = on). If other units with it turn out to behave the same, they may not need the allowlist.
         const on = DISPLAY_LIGHT_EEPROM_CHECKSUMS.get(caps.eepromChecksum!)
         if (caps.has('display', T.DISPLAY_BRIGHTNESS_CONTROL | T.DISPLAY_RAC_88_CONTROL) && on !== undefined) {
-            addConfigSwitchField(
-                this,
-                config,
-                T.DISPLAY_LIGHT,
-                'displaylight',
-                'Display light',
-                'mdi:lightbulb-outline',
-                on,
-                1 - on,
-            )
+            displayLight(this, config, on, 1 - on)
         }
 
         this.addExtendedFeatures(config)
@@ -465,12 +457,5 @@ export default class Device extends ACDevice {
         // Absence detection (miscFuncState.absencePowerSaving / absenceDetectionTime, 0x1f0 / 0x1ef) is not
         // exposed: it needs the human detecting (radar) sensor, which units like the H09S1DA (modelJSON
         // support.vision = NON) lack, although they accept and report the values.
-
-        if (!this.descriptions.has('displaylight') && config['components']['displaylight'])
-            this.describeFeature(
-                config,
-                'displaylight',
-                'The indoor unit display. Off is the "Light Off" function; a remote button press lights it briefly.',
-            )
     }
 }
