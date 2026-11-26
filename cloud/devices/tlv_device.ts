@@ -214,7 +214,8 @@ export default class TLVDevice extends T2Device {
         this.send_packet(buf)
     }
 
-    capabilityReceived() {
+    /** `tlvArray`: the caps reply, already processed. */
+    capabilityReceived(tlvArray: TLV.TLV[]) {
         /* To be overridden if necessary */
     }
 
@@ -238,7 +239,7 @@ export default class TLVDevice extends T2Device {
             this.log('received capability key')
             clearInterval(this.query_caps_timeout)
             this.query_caps_timeout = undefined
-            this.capabilityReceived()
+            this.capabilityReceived(tlvArray)
 
             // perform initial values query
             this.query()

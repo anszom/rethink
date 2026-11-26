@@ -103,7 +103,7 @@ export default class Device extends ACDevice {
     }
 
     initialValuesReady() {
-        if (!(this.raw_clip_state[T.CAPS_MFILTER] & (T.MFILTER_1 | T.MFILTER_200))) {
+        if (!this.caps.has('mFilter', T.MFILTER_1 | T.MFILTER_200)) {
             // no mFilter, check basic filter management support
             this.initProbeForFilter()
         } else {
@@ -180,8 +180,9 @@ export default class Device extends ACDevice {
 
     addFeatures(config: DeviceDiscovery) {
         super.addFeatures(config)
+        const caps = this.caps
 
-        const subMode = this.raw_clip_state[T.CAPS_RAC_SUBMODE]
+        const subMode = caps.racSubMode
         Object.assign(
             config['components']['climate'],
             climateSwing({
@@ -314,7 +315,7 @@ export default class Device extends ACDevice {
             (raw) => raw * 10,
         )
 
-        const racMode = this.raw_clip_state[T.CAPS_RAC_MODE]
+        const racMode = caps.racMode
         if (racMode & T.RAC_MODE_AIRCLEAN) {
             this.addModeDependentConfigSwitchField(config, T.AIRCLEAN, 'airclean', airPurifyComponent(), 'airClean')
         }
@@ -325,7 +326,7 @@ export default class Device extends ACDevice {
             this.addJetField(config, jetCool, jetHeat)
         }
 
-        const reserve = this.raw_clip_state[T.CAPS_RESERVE]
+        const reserve = caps.reserve
         if (reserve & T.RESERVE_SLEEP_TIMER) {
             // 15h - displayed in hex as "FH"
             addTimerField(this, config, T.SLEEP_TIMER, 'sleeptimer', 'Sleep timer', 'mdi:bed-clock', 15)
@@ -357,7 +358,7 @@ export default class Device extends ACDevice {
         }
 
         // AIAUTODRY: AUTODRY is the user setting (0=off, 255=on), not a status
-        const autoDrySetting = !!(this.raw_clip_state[T.CAPS_RAC_MODE_EXT2] & T.RAC_MODE_EXT2_AIAUTODRY)
+        const autoDrySetting = caps.has('racModeExt2', T.RAC_MODE_EXT2_AIAUTODRY)
 
         if (racMode & T.RAC_MODE_AUTODRY && autoDrySetting) {
             config['components']['autodry'] = tombstone('binary_sensor')
@@ -373,9 +374,10 @@ export default class Device extends ACDevice {
                 { unit_of_measurement: '%', suggested_display_precision: 0 },
             )
 
-            const fans = this.raw_clip_state[T.CAPS_AUTODRY_FAN_MODES]
-            if (fans) {
-                const supported = AUTODRY_FAN_MODES.options.filter((opt) => fans & (1 << AUTODRY_FAN_MODES.unmap(opt)!))
+            if (caps.autoDryFans.length) {
+                const supported = AUTODRY_FAN_MODES.options.filter((opt) =>
+                    caps.autoDryFans.includes(AUTODRY_FAN_MODES.unmap(opt)!),
+                )
                 addSelectField(
                     this,
                     config,
@@ -425,12 +427,8 @@ export default class Device extends ACDevice {
 
         // RAC_88_DISPLAY_CONTROL is the only display bit of the H09S1DA, which also uses the inverted
         // polarity (0 = on). If other units with it turn out to behave the same, they may not need the allowlist.
-        const checksum = this.raw_clip_state[T.CAPS_EEPROM_CHECKSUM]
-        const displayLightSupported =
-            !!(this.raw_clip_state[T.CAPS_DISPLAY] & (T.DISPLAY_BRIGHTNESS_CONTROL | T.DISPLAY_RAC_88_CONTROL)) &&
-            DISPLAY_LIGHT_EEPROM_CHECKSUMS.has(checksum)
-        if (displayLightSupported) {
-            const on = DISPLAY_LIGHT_EEPROM_CHECKSUMS.get(checksum)!
+        const on = DISPLAY_LIGHT_EEPROM_CHECKSUMS.get(caps.eepromChecksum!)
+        if (caps.has('display', T.DISPLAY_BRIGHTNESS_CONTROL | T.DISPLAY_RAC_88_CONTROL) && on !== undefined) {
             addConfigSwitchField(
                 this,
                 config,
@@ -506,7 +504,7 @@ export default class Device extends ACDevice {
 
         // accumMode is what makes the ThinQ app show its energy widgets; units with a MOMENTARY mode
         // report their power in POWER_METER (others, e.g. most multi-split IDUs, report 0)
-        const accumMode = this.raw_clip_state[T.CAPS_ACCUM_MODE]
+        const accumMode = caps.accumMode
         if (accumMode & (T.ACCUM_MOMENTARY_INOUTDOOR | T.ACCUM_MOMENTARY_OUTDOOR)) {
             const energyCurrent = {
                 platform: 'sensor',
@@ -624,7 +622,7 @@ export default class Device extends ACDevice {
      * owner's manual (MFL72096416, wall mounted, 2024).
      */
     addExtendedFeatures(config: DeviceDiscovery) {
-        const caps = (tag: number, mask: number) => !!(this.raw_clip_state[tag] & mask)
+        const caps = this.caps
         const has = (tag: number) => this.raw_clip_state[tag] != null
         const onOff = {
             write_xform: (val: string) => (val === 'ON' ? 1 : 0),
@@ -632,7 +630,7 @@ export default class Device extends ACDevice {
         }
 
         // airPolution SENSOR_HUMID_SUPPORT
-        if (caps(T.CAPS_AIR_POLUTION, T.AIR_POLUTION_SENSOR_HUMID) && has(T.HUMIDITY)) {
+        if (caps.has('airPolution', T.AIR_POLUTION_SENSOR_HUMID) && has(T.HUMIDITY)) {
             config['components']['humidity'] = allowExtendedType<
                 ComponentInfo,
                 ComponentInfo & Record<string, unknown>
@@ -659,7 +657,7 @@ export default class Device extends ACDevice {
         }
 
         // wMode AI_AIR cool/heat. 1 = on in either mode.
-        if (caps(T.CAPS_WMODE, T.WMODE_AI_AIR)) {
+        if (caps.has('wMode', T.WMODE_AI_AIR)) {
             const req = this.runningIn('AC on, in Cooling or Heating', [COOL, HEAT])
             this.modeGate.addField(
                 config,
@@ -680,7 +678,7 @@ export default class Device extends ACDevice {
         }
 
         // racModeExt ACTIVE_ENERGY_CONTROL
-        if (caps(T.CAPS_RAC_MODE_EXT, T.RAC_MODE_EXT_ACTIVE_ENERGY_CONTROL)) {
+        if (caps.has('racModeExt', T.RAC_MODE_EXT_ACTIVE_ENERGY_CONTROL)) {
             const coolOnly = this.runningIn('AC on, in Cooling', [COOL])
             this.modeGate.addField(
                 config,
@@ -732,7 +730,7 @@ export default class Device extends ACDevice {
         }
 
         // racModeExt WINDOW_DETECTION: bit 0 of WINDOW_DETECTION, the other bits must be kept
-        if (caps(T.CAPS_RAC_MODE_EXT, T.RAC_MODE_EXT_WINDOW_DETECTION) && has(T.WINDOW_DETECTION)) {
+        if (caps.has('racModeExt', T.RAC_MODE_EXT_WINDOW_DETECTION) && has(T.WINDOW_DETECTION)) {
             addConfigSwitchField(
                 this,
                 config,
@@ -753,7 +751,7 @@ export default class Device extends ACDevice {
         }
 
         // racMode AC_MAIN_LH_TITLE_W: wMode.lowHeating
-        if (caps(T.CAPS_RAC_MODE, T.RAC_MODE_LOW_HEATING)) {
+        if (caps.has('racMode', T.RAC_MODE_LOW_HEATING)) {
             const heatOnly = this.runningIn('AC on, in Heating', [HEAT])
             this.modeGate.addField(
                 config,
@@ -774,7 +772,7 @@ export default class Device extends ACDevice {
         }
 
         // sacSubMode SUPPORT_SOUND_ON_OFF. bellSound.control: 0 = beep on, 1 = muted (as the ThinQ app shows it)
-        if (caps(T.CAPS_SAC_SUBMODE, T.SAC_SUBMODE_SOUND_ON_OFF) && has(T.BEEP)) {
+        if (caps.has('sacSubMode', T.SAC_SUBMODE_SOUND_ON_OFF) && has(T.BEEP)) {
             addConfigSwitchField(this, config, T.BEEP, 'beep', 'Beep', 'mdi:volume-high', 0, 1)
             this.describeFeature(config, 'beep', 'The beep when a setting changes. Off is the "Mute" function.')
         }
@@ -782,7 +780,7 @@ export default class Device extends ACDevice {
         // commonFunc GOODSLEEP (the manual's "Sleep+"). These are stored preferences the unit keeps while
         // switched off; they only act while the Sleep timer runs in Cooling. Greyed out while the AC is off,
         // but the stored value is always reported.
-        if (caps(T.CAPS_COMMON_FUNC, T.COMMON_FUNC_GOODSLEEP) && has(T.GOODSLEEP)) {
+        if (caps.has('commonFunc', T.COMMON_FUNC_GOODSLEEP) && has(T.GOODSLEEP)) {
             const whileOn = this.runningIn('AC on')
             const options: [number, string, string, string][] = [
                 [
@@ -837,7 +835,7 @@ export default class Device extends ACDevice {
         // the sleep timer can only be set while the AC is on
         if (this.fields_by_id[T.SLEEP_TIMER]) {
             const whileOn = this.runningIn('AC on')
-            const hours = this.raw_clip_state[T.CAPS_RESERVE] & T.RESERVE_SLEEP_TIMER_12H ? 12 : 7
+            const hours = caps.has('reserve', T.RESERVE_SLEEP_TIMER_12H) ? 12 : 7
             this.fields_by_id[T.SLEEP_TIMER].write_callback = () => this.modeGate.met(whileOn)
             this.describeFeature(
                 config,
@@ -851,7 +849,7 @@ export default class Device extends ACDevice {
             this.describeFeature(config, name, 'Turns the AC on or off after the set time (up to 24 h).')
 
         // Jet: only in the modes the unit advertises it for (see addJetField)
-        const subMode = this.raw_clip_state[T.CAPS_RAC_SUBMODE]
+        const subMode = caps.racSubMode
         const jetModes = [
             subMode & T.RAC_SUBMODE_JET_COOL ? COOL : -1,
             subMode & T.RAC_SUBMODE_JET_HEAT ? HEAT : -1,

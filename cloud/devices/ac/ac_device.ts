@@ -10,7 +10,7 @@ import HADevice from '../base'
 import { ACTIONS, FAN_MODES, MODES, OP_MODES } from './enums'
 import * as T from './tags'
 import { climateComponent } from './climate'
-import { tempLimit } from './tlv_entities'
+import { ACCaps, bits, type RawCaps } from './caps'
 import { FeatureDescriptions, StateGate, type Requirement } from '../feature_info'
 
 const { COOL, DRY, HEAT, AUTO, FAN, PURIFY_ONLY } = OP_MODES
@@ -18,6 +18,21 @@ const { COOL, DRY, HEAT, AUTO, FAN, PURIFY_ONLY } = OP_MODES
 export type ACProfile = {
     /** setpoint step, °C */
     tempStep: number
+    /** raw caps values, used only for the tags the unit does not report (see mergeCaps) */
+    fallbackCaps?: RawCaps
+    /** raw caps values that replace what the unit reports; cite the evidence */
+    overrideCaps?: RawCaps
+}
+
+/**
+ * Fallbacks of every model, under the profile's own: what the ACs offered before the caps were read.
+ * No unit seen so far lacks the mode and fan lists; older RAC firmware lacks the setpoint limits.
+ */
+export const DEFAULT_FALLBACK_CAPS: RawCaps = {
+    [T.CAPS_OP_MODES]: bits(MODES, ...MODES.options),
+    [T.CAPS_FAN_MODES]: bits(FAN_MODES, ...FAN_MODES.options),
+    [T.CAPS_TEMP_MIN_COOL]: 18 * 2,
+    [T.CAPS_TEMP_MAX_COOL]: 30 * 2,
 }
 
 type PowerModeChangeHook = () => void
@@ -28,6 +43,8 @@ export default class ACDevice extends TLVDevice {
     meta: Metadata
     profile: ACProfile
     deviceName: string
+    // decoded from the caps reply, see capabilityReceived
+    caps!: ACCaps
     initialValuesReceived: boolean = false
     powerChangeHooks: PowerModeChangeHook[] = []
     powerStatePrev?: boolean
@@ -87,6 +104,14 @@ export default class ACDevice extends TLVDevice {
         super.drop()
     }
 
+    capabilityReceived(tlvArray: TLV.TLV[]) {
+        this.caps = ACCaps.decode(
+            Object.fromEntries(tlvArray.map(({ t, v }) => [t, v])),
+            { ...DEFAULT_FALLBACK_CAPS, ...this.profile.fallbackCaps },
+            this.profile.overrideCaps,
+        )
+    }
+
     isCapsResponse(tlvArray: TLV.TLV[]) {
         return tlvArray.some(({ t }) => t === T.CAPS_EEPROM_CHECKSUM)
     }
@@ -126,18 +151,8 @@ export default class ACDevice extends TLVDevice {
                         fans: FAN_MODES.options,
                         step: this.profile.tempStep,
                         precision: this.profile.tempStep,
-                        range: [
-                            tempLimit(this, Math.min, [
-                                T.CAPS_TEMP_MIN_COOL,
-                                T.CAPS_TEMP_MIN_HEAT,
-                                T.CAPS_TEMP_MIN_2EB,
-                            ]) ?? 18,
-                            tempLimit(this, Math.max, [
-                                T.CAPS_TEMP_MAX_COOL,
-                                T.CAPS_TEMP_MAX_HEAT,
-                                T.CAPS_TEMP_MAX_2EC,
-                            ]) ?? 30,
-                        ],
+                        // DEFAULT_FALLBACK_CAPS always provides the cool range
+                        range: this.caps.tempRange!,
                     }),
                     action_topic: '$this/climate-action',
                 },

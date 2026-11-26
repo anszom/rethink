@@ -166,9 +166,3 @@ export function addSelectField(
         write_xform: (val) => values.unmap(val),
     })
 }
-
-/** Lowest/highest setpoint over the per-mode limits a unit reports (half-degrees), if any. */
-export function tempLimit(dev: TLVDevice, pick: (...values: number[]) => number, tags: number[]) {
-    const limits = tags.map((t) => dev.raw_clip_state[t]).filter((v) => v)
-    return limits.length ? pick(...limits) / 2 : undefined
-}
