@@ -53,7 +53,8 @@ export const QUERY = 0x1f5 // written: 1 = caps query, 2 = values query
 export const CAPS_OP_MODES = 0x2c1 // support.airState.opMode: bit n = OP_MODE code n
 export const CAPS_FAN_MODES = 0x2c2 // support.airState.windStrength: bit n = WIND_STRENGTH code n
 export const CAPS_WMODE = 0x2ca // support.airState.wMode
-export const CAPS_RAC_MODE = 0x2cc // support.racMode (0x2cb on some units)
+export const CAPS_RAC_MODE = 0x2cc // support.racMode, on most units
+export const CAPS_RAC_MODE_ALT = 0x2cb // support.racMode on the others (same bits), see ACCaps
 export const CAPS_RAC_SUBMODE = 0x2cd // support.racSubMode
 export const CAPS_RESERVE = 0x2d3 // support.reserve
 export const CAPS_ACCUM_MODE = 0x2d5 // support.accumMode
