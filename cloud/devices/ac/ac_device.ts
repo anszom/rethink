@@ -18,7 +18,13 @@ import { timers } from './features/timers'
 import { autodry } from './features/autodry'
 import { powerMeter } from './features/power_meter'
 import { diagnostics } from './features/diagnostics'
-import { modeSwitches } from './features/mode_switches'
+import { airclean } from './features/airclean'
+import { energy } from './features/energy'
+import { humidity } from './features/humidity'
+import { comfort } from './features/comfort'
+import { windowDetection } from './features/window_detection'
+import { beep } from './features/beep'
+import { goodsleep } from './features/goodsleep'
 
 const { COOL, DRY, HEAT, AUTO, FAN, PURIFY_ONLY } = OP_MODES
 
@@ -48,8 +54,28 @@ export const DEFAULT_FALLBACK_CAPS: RawCaps = {
  */
 export type ACFeature = (dev: ACDevice, config: DeviceDiscovery) => void
 
-// applied to every model, see addFeatures
-const DEFAULT_FEATURES: ACFeature[] = [swing, jet, modeSwitches, timers, autodry, powerMeter, diagnostics]
+// Applied to every model, see addFeatures. From humidity on, the features of newer indoor units
+// (verified on H09S1D, firmware 0x55703), with requirements and descriptions per its owner's manual
+// (MFL72096416, wall mounted, 2024).
+//
+// Absence detection (miscFuncState.absencePowerSaving / absenceDetectionTime, 0x1f0 / 0x1ef) is not
+// exposed: it needs the human detecting (radar) sensor, which units like the H09S1DA (modelJSON
+// support.vision = NON) lack, although they accept and report the values.
+const DEFAULT_FEATURES: ACFeature[] = [
+    swing,
+    jet,
+    airclean,
+    energy,
+    timers,
+    autodry,
+    powerMeter,
+    diagnostics,
+    humidity,
+    comfort,
+    windowDetection,
+    beep,
+    goodsleep,
+]
 
 // the operating mode, or off
 export type ModeState = number | 'off'

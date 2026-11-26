@@ -1,14 +1,9 @@
 import ACDevice from './ac/ac_device'
 import { Device as Thinq2Device } from '../thinq2/device'
-import { ComponentInfo, DeviceDiscovery, type Connection } from '../homeassistant'
+import { DeviceDiscovery, type Connection } from '../homeassistant'
 import { type Metadata } from '../thinq'
-import { allowExtendedType } from '@/util/casting'
-import { ENERGY_LIMITS, OP_MODES } from './ac/enums'
 import * as T from './ac/tags'
 import { displayLight } from './ac/features/display'
-import { addConfigSwitchField } from './ac/tlv_entities'
-
-const { COOL, FAN, HEAT } = OP_MODES
 
 // DISPLAY_LIGHT (0x21f) is not shown in the official ThinQ app and is present on multiple RAC
 // variants, but its polarity and writability differ between indoor units. Only
@@ -178,8 +173,6 @@ export default class Device extends ACDevice {
             displayLight(this, config, on, 1 - on)
         }
 
-        this.addExtendedFeatures(config)
-
         if (this.filterLifeTime) {
             const filterUsed = {
                 platform: 'sensor',
@@ -258,204 +251,5 @@ export default class Device extends ACDevice {
                 24 * 60 * 60 * 1000,
             )
         }
-    }
-
-    /*
-     * Features of newer indoor units (verified on H09S1D, firmware 0x55703). Each one is gated on
-     * the capability bit LG's modelJSON names for it; the requirements and descriptions follow the
-     * owner's manual (MFL72096416, wall mounted, 2024).
-     */
-    addExtendedFeatures(config: DeviceDiscovery) {
-        const caps = this.caps
-        const has = (tag: number) => this.raw_clip_state[tag] != null
-        const onOff = {
-            write_xform: (val: string) => (val === 'ON' ? 1 : 0),
-            read_xform: (raw: number) => (raw ? 'ON' : 'OFF'),
-        }
-
-        // airPolution SENSOR_HUMID_SUPPORT
-        if (caps.has('airPolution', T.AIR_POLUTION_SENSOR_HUMID) && has(T.HUMIDITY)) {
-            config['components']['humidity'] = allowExtendedType<
-                ComponentInfo,
-                ComponentInfo & Record<string, unknown>
-            >({
-                platform: 'sensor',
-                unique_id: '$deviceid-humidity',
-                state_topic: '$this/humidity',
-                name: 'Humidity',
-                device_class: 'humidity',
-                unit_of_measurement: '%',
-                state_class: 'measurement',
-            })
-            this.addField(config, {
-                id: T.HUMIDITY,
-                name: 'current_humidity',
-                comp: 'climate',
-                state_topic: 'topic',
-                writable: false,
-                read_callback: (val) => {
-                    this.publishProperty('humidity', val)
-                    return true
-                },
-            })
-        }
-
-        // wMode AI_AIR cool/heat. 1 = on in either mode.
-        if (caps.has('wMode', T.WMODE_AI_AIR)) {
-            const req = this.runningIn('AC on, in Cooling or Heating', [COOL, HEAT])
-            this.modeGate.addField(
-                config,
-                T.AI_AIR,
-                'aiair',
-                { name: 'AI Air', icon: 'mdi:robot-outline' },
-                onOff,
-                false,
-                req,
-            )
-            this.descriptions.add(
-                config,
-                'aiair',
-                'AI Air: fan speed and airflow direction adjust automatically to reach the set temperature quickly. ' +
-                    'Changing the mode or starting Jet ends it.',
-                req.text,
-            )
-        }
-
-        // racModeExt ACTIVE_ENERGY_CONTROL
-        if (caps.has('racModeExt', T.RAC_MODE_EXT_ACTIVE_ENERGY_CONTROL)) {
-            const coolOnly = this.runningIn('AC on, in Cooling', [COOL])
-            this.modeGate.addField(
-                config,
-                T.ENERGY_SAVE,
-                'energylimit',
-                {
-                    platform: 'select',
-                    name: 'Active energy control',
-                    icon: 'mdi:flash',
-                    options: ENERGY_LIMITS.options,
-                },
-                { write_xform: (val) => ENERGY_LIMITS.unmap(val), read_xform: (raw) => ENERGY_LIMITS.map(raw) },
-                true,
-                coolOnly,
-            )
-            this.descriptions.add(
-                config,
-                'energylimit',
-                'Energy Control: limits the power input to 80, 60 or 40 % of the rated input, which also reduces ' +
-                    'cooling capacity. The choice is re-applied whenever the AC is back in Cooling.',
-                coolOnly.text,
-            )
-        }
-
-        // Soft Air: the other bits are kept. The unit drops the fan to low while it is on and restores
-        // it afterwards.
-        if (has(T.SOFT_AIR)) {
-            const req = this.runningIn('AC on, in Cooling or Fan', [COOL, FAN])
-            this.modeGate.addField(
-                config,
-                T.SOFT_AIR,
-                'softair',
-                { name: 'Soft Air', icon: 'mdi:weather-windy' },
-                {
-                    write_xform: (val) =>
-                        (this.raw_clip_state[T.SOFT_AIR] & ~T.SOFT_AIR_BIT) | (val === 'ON' ? T.SOFT_AIR_BIT : 0),
-                    read_xform: (raw) => (raw & T.SOFT_AIR_BIT ? 'ON' : 'OFF'),
-                },
-                false,
-                req,
-            )
-            this.descriptions.add(
-                config,
-                'softair',
-                'Soft Air: directs the airflow upwards so you stay cool without feeling a draft. The fan runs low ' +
-                    'while it is on. Changing the mode ends it.',
-                req.text,
-            )
-        }
-
-        // racModeExt WINDOW_DETECTION: bit 0 of WINDOW_DETECTION, the other bits must be kept
-        if (caps.has('racModeExt', T.RAC_MODE_EXT_WINDOW_DETECTION) && has(T.WINDOW_DETECTION)) {
-            addConfigSwitchField(
-                this,
-                config,
-                T.WINDOW_DETECTION,
-                'windowdetection',
-                'Window detection',
-                'mdi:window-open-variant',
-            )
-            const def = this.fields_by_id[T.WINDOW_DETECTION]
-            def.write_xform = (val) => (this.raw_clip_state[T.WINDOW_DETECTION] & ~1) | (val === 'ON' ? 1 : 0)
-            def.read_xform = (raw) => (raw & 1 ? 'ON' : 'OFF')
-            this.describeFeature(
-                config,
-                'windowdetection',
-                'Window Open Detection: in Cooling or Heating, a sudden temperature change (an open window) switches ' +
-                    'the AC to Energy Control (8O/6O/4O on the display) until the window is closed or the mode changes.',
-            )
-        }
-
-        // racMode AC_MAIN_LH_TITLE_W: wMode.lowHeating
-        if (caps.has('racMode', T.RAC_MODE_LOW_HEATING)) {
-            const heatOnly = this.runningIn('AC on, in Heating', [HEAT])
-            this.modeGate.addField(
-                config,
-                T.LOW_HEATING,
-                'lowheating',
-                { name: 'Low heating', icon: 'mdi:snowflake-thermometer' },
-                onOff,
-                false,
-                heatOnly,
-            )
-            this.descriptions.add(
-                config,
-                'lowheating',
-                'Low Heating (LH): keeps the room at about 10 °C so nothing freezes while you are away. ' +
-                    'Changing the temperature, fan speed or mode cancels it.',
-                heatOnly.text,
-            )
-        }
-
-        // sacSubMode SUPPORT_SOUND_ON_OFF. bellSound.control: 0 = beep on, 1 = muted (as the ThinQ app shows it)
-        if (caps.has('sacSubMode', T.SAC_SUBMODE_SOUND_ON_OFF) && has(T.BEEP)) {
-            addConfigSwitchField(this, config, T.BEEP, 'beep', 'Beep', 'mdi:volume-high', 0, 1)
-            this.describeFeature(config, 'beep', 'The beep when a setting changes. Off is the "Mute" function.')
-        }
-
-        // commonFunc GOODSLEEP (the manual's "Sleep+"). These are stored preferences the unit keeps while
-        // switched off; they only act while the Sleep timer runs in Cooling. Greyed out while the AC is off,
-        // but the stored value is always reported.
-        if (caps.has('commonFunc', T.COMMON_FUNC_GOODSLEEP) && has(T.GOODSLEEP)) {
-            const whileOn = this.runningIn('AC on')
-            const options: [number, string, string, string][] = [
-                [
-                    T.GOODSLEEP,
-                    'goodsleep',
-                    'GoodSleep',
-                    'Sleep+: while the Sleep timer runs in Cooling, the AC learns and adjusts the temperature and ' +
-                        'fan speed for sleeping. Nothing changes until a Sleep timer is set.',
-                ],
-                [
-                    T.GOODSLEEP_OP,
-                    'goodsleepop',
-                    'GoodSleep adjusts operation',
-                    'Lets Sleep+ adjust the fan and operation.',
-                ],
-                [
-                    T.GOODSLEEP_TEMP,
-                    'goodsleeptemp',
-                    'GoodSleep adjusts temperature',
-                    'Lets Sleep+ adjust the set temperature.',
-                ],
-            ]
-            for (const [id, name, desc, description] of options) {
-                if (!has(id)) continue
-                addConfigSwitchField(this, config, id, name, desc, 'mdi:sleep')
-                this.describeFeature(config, name, description, whileOn)
-            }
-        }
-
-        // Absence detection (miscFuncState.absencePowerSaving / absenceDetectionTime, 0x1f0 / 0x1ef) is not
-        // exposed: it needs the human detecting (radar) sensor, which units like the H09S1DA (modelJSON
-        // support.vision = NON) lack, although they accept and report the values.
     }
 }

@@ -166,3 +166,9 @@ export function addSelectField(
         write_xform: (val) => values.unmap(val),
     })
 }
+
+/** read/write transforms of a 0/1 on/off value */
+export const ON_OFF = {
+    write_xform: (val: string) => (val === 'ON' ? 1 : 0),
+    read_xform: (raw: number) => (raw ? 'ON' : 'OFF'),
+}
