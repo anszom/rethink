@@ -4,9 +4,9 @@ import { ComponentInfo, DeviceDiscovery, tombstone, type Connection } from '../h
 import { type Metadata } from '../thinq'
 import { allowExtendedType } from '@/util/casting'
 import { racAirTemp, racPipeTemp } from './ac/ac_tables'
-import { AUTODRY_FAN_MODES, ENERGY_LIMITS, OP_MODES, SWING_H_MODES, SWING_MODES } from './ac/enums'
+import { AUTODRY_FAN_MODES, ENERGY_LIMITS, OP_MODES } from './ac/enums'
 import * as T from './ac/tags'
-import { airPurifyComponent, climateSwing, jetComponent } from './ac/climate'
+import { airPurifyComponent, jetComponent } from './ac/climate'
 import {
     addConfigSwitchField,
     addOptionalSensorField,
@@ -183,34 +183,6 @@ export default class Device extends ACDevice {
         const caps = this.caps
 
         const subMode = caps.racSubMode
-        Object.assign(
-            config['components']['climate'],
-            climateSwing({
-                topicPrefix: '$this/climate-',
-                swing: subMode & T.RAC_SUBMODE_SWING_V ? SWING_MODES.options : undefined,
-                swingH: subMode & T.RAC_SUBMODE_SWING_H ? SWING_H_MODES.options : undefined,
-            }),
-        )
-
-        if (subMode & T.RAC_SUBMODE_SWING_V) {
-            this.addField(config, {
-                id: T.SWING_V,
-                name: 'swing_mode',
-                comp: 'climate',
-                read_xform: (raw) => SWING_MODES.map(raw),
-                write_xform: (val) => SWING_MODES.unmap(val),
-            })
-        }
-
-        if (subMode & T.RAC_SUBMODE_SWING_H) {
-            this.addField(config, {
-                id: T.SWING_H,
-                name: 'swing_horizontal_mode',
-                comp: 'climate',
-                read_xform: (raw) => SWING_H_MODES.map(raw),
-                write_xform: (val) => SWING_H_MODES.unmap(val),
-            })
-        }
 
         addOptionalSensorField(this, config, T.ERROR_CODE, 'error', 'Error code', 'mdi:alert')
         addOptionalSensorField(

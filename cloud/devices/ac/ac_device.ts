@@ -12,6 +12,7 @@ import * as T from './tags'
 import { climateComponent } from './climate'
 import { ACCaps, bits, type RawCaps } from './caps'
 import { FeatureDescriptions, StateGate, type Requirement } from '../feature_info'
+import { swing } from './features/swing'
 
 const { COOL, DRY, HEAT, AUTO, FAN, PURIFY_ONLY } = OP_MODES
 
@@ -34,6 +35,15 @@ export const DEFAULT_FALLBACK_CAPS: RawCaps = {
     [T.CAPS_TEMP_MIN_COOL]: 18 * 2,
     [T.CAPS_TEMP_MAX_COOL]: 30 * 2,
 }
+
+/**
+ * Adds a feature's entities and fields, and any power/mode hooks it needs. Checks dev.caps itself and
+ * adds nothing if the unit lacks the feature.
+ */
+export type ACFeature = (dev: ACDevice, config: DeviceDiscovery) => void
+
+// applied to every model, see addFeatures
+const DEFAULT_FEATURES: ACFeature[] = [swing]
 
 type PowerModeChangeHook = () => void
 // the operating mode, or off
@@ -266,8 +276,13 @@ export default class ACDevice extends TLVDevice {
         })
     }
 
-    /** The model's features. An override calls super. */
-    addFeatures(config: DeviceDiscovery) {}
+    /**
+     * The features: the caps-gated set every model gets, then those the caps cannot gate, added by an
+     * override (which calls super).
+     */
+    addFeatures(config: DeviceDiscovery) {
+        for (const feature of DEFAULT_FEATURES) feature(this, config)
+    }
 
     addClimateAction(config: DeviceDiscovery) {
         const iduRunning = this.getIDUActionRunningTLVNum()
