@@ -6,7 +6,7 @@ import { allowExtendedType } from '@/util/casting'
 import { racAirTemp, racPipeTemp } from './ac/ac_tables'
 import { AUTODRY_FAN_MODES, ENERGY_LIMITS, OP_MODES } from './ac/enums'
 import * as T from './ac/tags'
-import { airPurifyComponent, jetComponent } from './ac/climate'
+import { airPurifyComponent } from './ac/climate'
 import {
     addConfigSwitchField,
     addOptionalSensorField,
@@ -48,7 +48,6 @@ const DISPLAY_LIGHT_EEPROM_CHECKSUMS = new Map([
 type CheckMode = (arg: number) => boolean
 export default class Device extends ACDevice {
     airClean: boolean | undefined
-    jetMode: boolean | undefined
     energySave: boolean | undefined
     filterUsedTime: number = 0
     filterLifeTime: number = 0
@@ -182,8 +181,6 @@ export default class Device extends ACDevice {
         super.addFeatures(config)
         const caps = this.caps
 
-        const subMode = caps.racSubMode
-
         addOptionalSensorField(this, config, T.ERROR_CODE, 'error', 'Error code', 'mdi:alert')
         addOptionalSensorField(
             this,
@@ -290,12 +287,6 @@ export default class Device extends ACDevice {
         const racMode = caps.racMode
         if (racMode & T.RAC_MODE_AIRCLEAN) {
             this.addModeDependentConfigSwitchField(config, T.AIRCLEAN, 'airclean', airPurifyComponent(), 'airClean')
-        }
-
-        const jetCool: boolean = !!(subMode & T.RAC_SUBMODE_JET_COOL)
-        const jetHeat: boolean = !!(subMode & T.RAC_SUBMODE_JET_HEAT)
-        if (jetCool || jetHeat) {
-            this.addJetField(config, jetCool, jetHeat)
         }
 
         const reserve = caps.reserve
@@ -530,64 +521,6 @@ export default class Device extends ACDevice {
         }
     }
 
-    addJetField(config: DeviceDiscovery, jetCool: boolean, jetHeat: boolean) {
-        const name = 'jet'
-        config['components'][name] = jetComponent({ cool: jetCool, heat: jetHeat })
-
-        this.addField(config, {
-            id: T.JET,
-            name: '',
-            comp: name,
-            write_xform: (val) => {
-                this.jetMode = val === 'ON'
-                if (!this.jetMode) return 0
-
-                /* ON */
-                if (jetCool && this.getModeTLV() === COOL) return 1
-                if (jetHeat && this.getModeTLV() === HEAT) return 2
-                return 0
-            },
-            read_xform: (raw) => {
-                if (jetCool && this.getModeTLV() === COOL && raw == 1) return 'ON'
-                if (jetHeat && this.getModeTLV() === HEAT && raw == 2) return 'ON'
-                return 'OFF'
-            },
-            read_callback: (val) => {
-                // Ignore read value if not running
-                const powerTLV = this.getPowerTLV()
-                if (powerTLV === 0 || powerTLV == null) return false
-
-                // Ignore read value if not in the right mode
-                if (!((jetCool && this.getModeTLV() === COOL) || (jetHeat && this.getModeTLV() === HEAT))) return false
-
-                this.jetMode = val === 'ON'
-                return true
-            },
-            write_callback: (val) => {
-                /*
-                 * Writing '1' in OFF state seem to immediately
-                 * power on into the cooling mode, while writing
-                 * '2' in the OFF state is ignored.
-                 * Be consistent and only allow enabling Jet mode
-                 * when running in the right mode.
-                 */
-                return (
-                    this.getPowerTLV() !== 0 &&
-                    ((jetCool && this.getModeTLV() === COOL) || (jetHeat && this.getModeTLV() === HEAT))
-                )
-            },
-        })
-
-        /*
-         * This value needs to be written at each power up in heat/cool mode,
-         * but in a separate message.
-         */
-        this.modeChangeHooks.push(() => {
-            if (this.jetMode === undefined) return
-            this.setProperty(name + '-', this.jetMode ? 'ON' : 'OFF')
-        })
-    }
-
     /*
      * Features of newer indoor units (verified on H09S1D, firmware 0x55703). Each one is gated on
      * the capability bit LG's modelJSON names for it; the requirements and descriptions follow the
@@ -819,27 +752,6 @@ export default class Device extends ACDevice {
         }
         for (const name of ['starttimer', 'stoptimer'])
             this.describeFeature(config, name, 'Turns the AC on or off after the set time (up to 24 h).')
-
-        // Jet: only in the modes the unit advertises it for (see addJetField)
-        const subMode = caps.racSubMode
-        const jetModes = [
-            subMode & T.RAC_SUBMODE_JET_COOL ? COOL : -1,
-            subMode & T.RAC_SUBMODE_JET_HEAT ? HEAT : -1,
-        ].filter((m) => m >= 0)
-        if (jetModes.length)
-            this.describeFeature(
-                config,
-                'jet',
-                'Jet: strong airflow for 30 minutes to cool or heat the room quickly, then back to the previous setting.',
-                this.runningIn(
-                    jetModes.length === 2
-                        ? 'AC on, in Cooling or Heating'
-                        : jetModes[0] === COOL
-                          ? 'AC on, in Cooling'
-                          : 'AC on, in Heating',
-                    jetModes,
-                ),
-            )
 
         // Energy saving (DC12RT and similar, RAC_MODE_ENERGY_SAVE): Cooling only
         this.describeFeature(

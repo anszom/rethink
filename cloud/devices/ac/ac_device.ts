@@ -13,6 +13,7 @@ import { climateComponent } from './climate'
 import { ACCaps, bits, type RawCaps } from './caps'
 import { FeatureDescriptions, StateGate, type Requirement } from '../feature_info'
 import { swing } from './features/swing'
+import { jet } from './features/jet'
 
 const { COOL, DRY, HEAT, AUTO, FAN, PURIFY_ONLY } = OP_MODES
 
@@ -43,7 +44,7 @@ export const DEFAULT_FALLBACK_CAPS: RawCaps = {
 export type ACFeature = (dev: ACDevice, config: DeviceDiscovery) => void
 
 // applied to every model, see addFeatures
-const DEFAULT_FEATURES: ACFeature[] = [swing]
+const DEFAULT_FEATURES: ACFeature[] = [swing, jet]
 
 type PowerModeChangeHook = () => void
 // the operating mode, or off
