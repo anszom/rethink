@@ -239,6 +239,48 @@ describe(MODEL_ID, () => {
         dev.drop()
     })
 
+    test('filter usage from the private command, with a reset', (t) => {
+        enableMockTimers(t)
+        const { ha, thinq, dev } = makeDevice()
+        // private command frames sent: [sub command, command]
+        const privSent = () => thinq.outbox.filter((b) => b[1] === 0xff).map((b) => [b[8], b[11]])
+        // the unit's filter data: used 120 h, lifetime 2000 h, last reset 2026-05-04
+        const filterData = () => {
+            const data = Buffer.alloc(1 + 3 * 4)
+            data.writeUInt32LE(120, 1)
+            data.writeUInt32LE(2000, 5)
+            data.writeUInt32LE(20260504, 9)
+            const head = Buffer.from([0x02, 0xff, 4, 0, 0, 0, 0x87, 0xfd, 0x03, 0, data.length])
+            return Buffer.concat([head, data, Buffer.from([0, 0])])
+        }
+
+        thinq.emit('data', buf(CAPS_RESPONSE_HEX))
+        thinq.emit('data', buf(QUERY_RESPONSE_HEX))
+        thinq.resetRecorder()
+        tickMockTimers(t, 1000) // setMaskingInfo settles, the probe goes out
+        assert.deepEqual(privSent(), [[0x02, 0x02]], 'filter query')
+        assert.ok(!(DEVICE_ID in ha.devices), 'config waits for the probe')
+
+        thinq.emit('data', filterData())
+        const components = ha.devices[DEVICE_ID]!.config!.components
+        assert.ok(components.filterused && components.filterlife && components.changeddate && components.filterreset)
+        assert.equal(ha.getProperty(DEVICE_ID, 'filterused', 'state'), 120)
+        assert.equal(ha.getProperty(DEVICE_ID, 'filterlife', 'state'), 2000)
+        assert.equal(ha.getProperty(DEVICE_ID, 'changeddate', 'state'), '2026-05-04')
+
+        // a reset queries first, then writes the reset with the known lifetime
+        thinq.resetRecorder()
+        ha.setProperty(DEVICE_ID, 'filterreset', 'command', 'PRESS')
+        assert.deepEqual(privSent(), [[0x02, 0x02]])
+        thinq.emit('data', filterData())
+        assert.deepEqual(privSent(), [
+            [0x02, 0x02],
+            [0x01, 0x02],
+        ])
+
+        dev.drop()
+    })
+
     test('HA write climate-mode=fan_only emits expected bytes', (t) => {
         const { thinq, dev, ha } = buildReadyDevice(t)
         // Pre-state observed in the capture at the moment of this write.
