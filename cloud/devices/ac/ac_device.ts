@@ -148,8 +148,10 @@ export default class ACDevice extends TLVDevice {
                         topicPrefix: '$this/climate-',
                         // the advertised modes that have an HA mode; AI, AIRCLEAN and ENERGY_SAVING have none
                         modes: ['off', ...MODES.options.filter((mode) => this.caps.modes.includes(MODES.unmap(mode)!))],
-                        /* TODO: get from CAPS_FAN_MODES */
-                        fans: FAN_MODES.options,
+                        // the advertised fan speeds that FAN_MODES has an entry for. LOW_MID and MID_HIGH
+                        // are listed whenever advertised, although the ThinQ app has been seen hiding them
+                        // on a RAC.
+                        fans: FAN_MODES.options.filter((fan) => this.caps.fans.includes(FAN_MODES.unmap(fan)!)),
                         step: this.profile.tempStep,
                         precision: this.profile.tempStep,
                         // DEFAULT_FALLBACK_CAPS always provides the cool range

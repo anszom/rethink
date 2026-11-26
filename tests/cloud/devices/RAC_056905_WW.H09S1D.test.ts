@@ -400,6 +400,14 @@ describe('RAC_056905_WW capabilities', () => {
         dev.drop()
     })
 
+    // POT, WIN, DUCT: low, medium, high; DUCT has no auto (#251)
+    test('fan speeds follow 0x2c2', (t) => {
+        const caps = withCaps(DC12RT_CAPS_RESPONSE_HEX, { 0x2c2: 84 })
+        const { components, dev } = buildReadyDevice(t, caps, DC12RT_QUERY_RESPONSE_HEX)
+        assert.deepEqual(components.climate.fan_modes, ['low', 'medium', 'high'])
+        dev.drop()
+    })
+
     // #295: S3NW18TZXBA reports racMode in 0x2cb
     test('racMode from 0x2cb when 0x2cc is 0', (t) => {
         const caps = withCaps(DC12RT_CAPS_RESPONSE_HEX, { 0x2cc: 0, 0x2cb: 4 })
