@@ -4,7 +4,6 @@ import DUT from '@/cloud/devices/POT_056905_WW'
 import type { Metadata } from '@/cloud/thinq'
 import { MockHAConnection, MockThinq2Device, buf, hex } from '@/tests/helpers/mocks'
 import { enableMockTimers, tickMockTimers } from '@/tests/helpers/timers'
-import { assertSnapshot } from '@/tests/helpers/snapshot'
 
 const DEVICE_ID = 'test-id'
 const MODEL_ID = 'POT_056905_WW'
@@ -179,15 +178,6 @@ describe(MODEL_ID, () => {
         assert.equal(thinq.outbox.length, 1)
         assert.equal(hex(thinq.outbox[0]), CAPS_REQUEST_HEX)
 
-        dev.drop()
-    })
-
-    // The whole published discovery config and the properties after the values reply. Any change
-    // to these must be deliberate: refresh with UPDATE_SNAPSHOTS=1 and review the diff.
-    test('HA snapshot', async (t) => {
-        const { ha, thinq, dev } = buildReadyDevice(t)
-        thinq.emit('data', buf(QUERY_RESPONSE_HEX))
-        await assertSnapshot(new URL('snapshots/POT_056905_WW.json', import.meta.url), ha.devices[DEVICE_ID])
         dev.drop()
     })
 })

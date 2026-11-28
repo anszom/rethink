@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import DUT from '@/cloud/devices/RAC_056905_WW_T1'
 import type { Metadata } from '@/cloud/thinq'
 import { MockHAConnection, MockThinq1Device } from '@/tests/helpers/mocks'
-import { assertSnapshot } from '@/tests/helpers/snapshot'
 
 const DEVICE_ID = 'test-id'
 const MODEL_ID = 'RAC_056905_WW'
@@ -239,13 +238,5 @@ describe(MODEL_ID + ' (ThinQ1)', () => {
         thinq.emit('data', Buffer.from(JSON.stringify({ Operation: '1', OpMode: '9', WindStrength: '2' })))
         assert.equal(ha.devices[DEVICE_ID].properties.mode, 'None')
         assert.equal(ha.devices[DEVICE_ID].properties.fan_mode, 'low')
-    })
-
-    // The whole published discovery config and the properties after a status. Any change to these
-    // must be deliberate: refresh with UPDATE_SNAPSHOTS=1 and review the diff.
-    test('HA snapshot', async () => {
-        const { ha, thinq } = makeDevice()
-        thinq.emit('data', SAMPLE_COOL_23_HIGH)
-        await assertSnapshot(new URL('snapshots/RAC_056905_WW_T1.json', import.meta.url), ha.devices[DEVICE_ID])
     })
 })

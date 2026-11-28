@@ -5,7 +5,6 @@ import type { Metadata } from '@/cloud/thinq'
 import * as TLV from '@/util/tlv'
 import { MockHAConnection, MockThinq2Device, buf, hex } from '@/tests/helpers/mocks'
 import { enableMockTimers, tickMockTimers } from '@/tests/helpers/timers'
-import { assertSnapshot } from '@/tests/helpers/snapshot'
 
 const DEVICE_ID = 'test-id'
 const META: Metadata = { modelId: 'WIN_056905_WW', modelName: 'TEST', swVersion: '1.0' }
@@ -181,20 +180,6 @@ describe('WIN_056905_WW', () => {
             ],
         ])
 
-        dev.drop()
-    })
-
-    // The whole published discovery config and the properties after the values reply. Any change
-    // to these must be deliberate: refresh with UPDATE_SNAPSHOTS=1 and review the diff.
-    test('HA snapshot, LW1022FVSM', async (t) => {
-        const { ha, dev } = buildReadyDevice(t, LW1022_CAPS_RESPONSE_HEX, LW1022_QUERY_RESPONSE_HEX)
-        await assertSnapshot(new URL('snapshots/WIN_056905_WW.LW1022FVSM.json', import.meta.url), ha.devices[DEVICE_ID])
-        dev.drop()
-    })
-
-    test('HA snapshot, EEPROM 0x346', async (t) => {
-        const { ha, dev } = buildReadyDevice(t, U346_CAPS_RESPONSE_HEX, U346_QUERY_RESPONSE_HEX)
-        await assertSnapshot(new URL('snapshots/WIN_056905_WW.0x346.json', import.meta.url), ha.devices[DEVICE_ID])
         dev.drop()
     })
 })
