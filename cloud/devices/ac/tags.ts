@@ -85,8 +85,12 @@ export const RAC_MODE_LOW_HEATING = 0x200 // AC_MAIN_LH_TITLE_W
 // CAPS_RAC_SUBMODE bits
 export const RAC_SUBMODE_JET_COOL = 0x1
 export const RAC_SUBMODE_JET_HEAT = 0x2
-export const RAC_SUBMODE_SWING_V = 0x4
-export const RAC_SUBMODE_SWING_H = 0x8
+// vane positions (STEP_UP_DOWN / STEP_LEFT_RIGHT), on SWING_V / SWING_H
+export const RAC_SUBMODE_STEP_V = 0x4
+export const RAC_SUBMODE_STEP_H = 0x8
+// swing on/off only (SWING_UP_DOWN / SWING_LEFT_RIGHT), e.g. portable units
+export const RAC_SUBMODE_SWING_V = 0x10
+export const RAC_SUBMODE_SWING_H = 0x20
 
 // CAPS_RESERVE bits
 export const RESERVE_SLEEP_TIMER = 0x1

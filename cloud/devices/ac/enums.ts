@@ -79,6 +79,13 @@ export const SWING_H_MODES = new Enum([
     ['off', 0],
 ])
 
+// Units without vane positions: swing on or off, either direction. 100 is the full swing of the
+// position tables above, and what the POT handler wrote before; unconfirmed on these units.
+export const SWING_ON_OFF_MODES = new Enum([
+    ['on', 100],
+    ['off', 0],
+])
+
 // ENERGY_SAVE on units with ACTIVE_ENERGY_CONTROL: power limit in percent, 0 = off.
 // On other units the same tag is the boolean "energy saving".
 export const ENERGY_LIMITS = Enum.of({

@@ -1,21 +1,25 @@
-// Vertical and horizontal swing, as the climate entity's swing modes.
+// Vertical and horizontal swing, as the climate entity's swing modes: vane positions where the unit
+// advertises them (STEP_*), on/off where it advertises only the swing (SWING_*).
 import type ACDevice from '../ac_device'
 import type { DeviceDiscovery } from '@/cloud/homeassistant'
-import { SWING_H_MODES, SWING_MODES } from '../enums'
+import type { Enum } from '@/util/enum'
+import { SWING_H_MODES, SWING_MODES, SWING_ON_OFF_MODES } from '../enums'
 import { climateSwing } from '../climate'
 import * as T from '../tags'
 
 export function swing(dev: ACDevice, config: DeviceDiscovery) {
-    const subMode = dev.caps.racSubMode
-    const vertical = !!(subMode & T.RAC_SUBMODE_SWING_V)
-    const horizontal = !!(subMode & T.RAC_SUBMODE_SWING_H)
+    const caps = dev.caps
+    const modes = (step: number, swing: number, positions: Enum<string>): Enum<string> | undefined =>
+        caps.has('racSubMode', step) ? positions : caps.has('racSubMode', swing) ? SWING_ON_OFF_MODES : undefined
+    const vertical = modes(T.RAC_SUBMODE_STEP_V, T.RAC_SUBMODE_SWING_V, SWING_MODES)
+    const horizontal = modes(T.RAC_SUBMODE_STEP_H, T.RAC_SUBMODE_SWING_H, SWING_H_MODES)
 
     Object.assign(
         config['components']['climate'],
         climateSwing({
             topicPrefix: '$this/climate-',
-            swing: vertical ? SWING_MODES.options : undefined,
-            swingH: horizontal ? SWING_H_MODES.options : undefined,
+            swing: vertical?.options,
+            swingH: horizontal?.options,
         }),
     )
 
@@ -24,8 +28,8 @@ export function swing(dev: ACDevice, config: DeviceDiscovery) {
             id: T.SWING_V,
             name: 'swing_mode',
             comp: 'climate',
-            read_xform: (raw) => SWING_MODES.map(raw),
-            write_xform: (val) => SWING_MODES.unmap(val),
+            read_xform: (raw) => vertical.map(raw),
+            write_xform: (val) => vertical.unmap(val),
         })
     }
 
@@ -34,8 +38,8 @@ export function swing(dev: ACDevice, config: DeviceDiscovery) {
             id: T.SWING_H,
             name: 'swing_horizontal_mode',
             comp: 'climate',
-            read_xform: (raw) => SWING_H_MODES.map(raw),
-            write_xform: (val) => SWING_H_MODES.unmap(val),
+            read_xform: (raw) => horizontal.map(raw),
+            write_xform: (val) => horizontal.unmap(val),
         })
     }
 }

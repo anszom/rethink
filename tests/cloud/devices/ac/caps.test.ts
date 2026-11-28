@@ -74,7 +74,8 @@ describe('AC caps decoder', () => {
         const caps = new ACCaps(SURVEY.h09s1d)
         assert.ok(caps.has('racMode', T.RAC_MODE_AIRCLEAN))
         assert.ok(caps.has('racMode', T.RAC_MODE_LOW_HEATING))
-        assert.ok(caps.has('racSubMode', T.RAC_SUBMODE_SWING_V))
+        assert.ok(caps.has('racSubMode', T.RAC_SUBMODE_STEP_V))
+        assert.ok(!caps.has('racSubMode', T.RAC_SUBMODE_SWING_V))
         assert.ok(caps.has('racSubMode', T.RAC_SUBMODE_JET_HEAT))
         assert.ok(caps.has('reserve', T.RESERVE_TIMEBS_ONOFF))
         assert.ok(!caps.has('reserve', T.RESERVE_ONOFF_TIMER))
@@ -89,6 +90,10 @@ describe('AC caps decoder', () => {
         assert.ok(caps.has('airPolution', T.AIR_POLUTION_SENSOR_HUMID))
         assert.deepEqual(caps.autoDryFans, [2, 4, 6])
         assert.equal(caps.eepromChecksum, 20153)
+
+        // POT: SWING_UP_DOWN only, no vane positions
+        assert.ok(new ACCaps(SURVEY.pot).has('racSubMode', T.RAC_SUBMODE_SWING_V))
+        assert.ok(!new ACCaps(SURVEY.pot).has('racSubMode', T.RAC_SUBMODE_STEP_V))
 
         const old = new ACCaps(SURVEY.dc12rtOld)
         assert.ok(!old.has('wMode', T.WMODE_AI_AIR)) // absent tags read as 0
@@ -110,7 +115,7 @@ describe('AC caps decoder', () => {
             [T.CAPS_TEMP_MAX_COOL]: 60,
             [T.CAPS_OP_MODES]: bits(MODES, 'cool', 'dry', 'fan_only'),
             [T.CAPS_FAN_MODES]: bits(FAN_MODES, 'low', 'medium', 'high'),
-            [T.CAPS_RAC_SUBMODE]: T.RAC_SUBMODE_SWING_V,
+            [T.CAPS_RAC_SUBMODE]: T.RAC_SUBMODE_STEP_V,
         }
 
         test('a fallback fills only the missing tags', () => {
@@ -144,8 +149,8 @@ describe('AC caps decoder', () => {
         })
 
         test('an override replaces what the unit reports', () => {
-            const caps = ACCaps.decode(SURVEY.win, fallback, { [T.CAPS_RAC_SUBMODE]: T.RAC_SUBMODE_SWING_H })
-            assert.equal(caps.racSubMode, T.RAC_SUBMODE_SWING_H)
+            const caps = ACCaps.decode(SURVEY.win, fallback, { [T.CAPS_RAC_SUBMODE]: T.RAC_SUBMODE_STEP_H })
+            assert.equal(caps.racSubMode, T.RAC_SUBMODE_STEP_H)
             assert.deepEqual(caps.modes, [COOL, DRY, FAN, ENERGY_SAVING])
         })
 
