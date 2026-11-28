@@ -304,16 +304,20 @@ export default class TLVDevice extends T2Device {
 
         var doWrite = true
         if (def.write_callback) doWrite = def.write_callback(value)
-        if (doWrite && def.id !== undefined) {
-            this.raw_clip_state[def.id] = value
+        if (doWrite) this.writeField(def, value)
+    }
 
-            let attach: number[] = []
-            if (Array.isArray(def.write_attach)) attach = def.write_attach
-            if (typeof def.write_attach === 'function') attach = def.write_attach(value)
+    /** Writes a field's raw value, with the tags it attaches (at their cached values). */
+    writeField(def: FieldDefinition, value: number) {
+        if (def.id === undefined) return
+        this.raw_clip_state[def.id] = value
 
-            const write_fields = [def.id].concat(attach)
-            const tlvArray = write_fields.map((id) => ({ t: id, v: this.raw_clip_state[id] }))
-            this.send([1, 1, 2, 1, 1], tlvArray)
-        }
+        let attach: number[] = []
+        if (Array.isArray(def.write_attach)) attach = def.write_attach
+        if (typeof def.write_attach === 'function') attach = def.write_attach(value)
+
+        const write_fields = [def.id].concat(attach)
+        const tlvArray = write_fields.map((id) => ({ t: id, v: this.raw_clip_state[id] }))
+        this.send([1, 1, 2, 1, 1], tlvArray)
     }
 }

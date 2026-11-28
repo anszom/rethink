@@ -25,8 +25,9 @@ import { comfort } from './features/comfort'
 import { windowDetection } from './features/window_detection'
 import { beep } from './features/beep'
 import { goodsleep } from './features/goodsleep'
+import { energySaver } from './features/energy_saver'
 
-const { COOL, DRY, HEAT, AUTO, FAN, PURIFY_ONLY } = OP_MODES
+const { COOL, DRY, HEAT, AUTO, FAN, PURIFY_ONLY, ENERGY_SAVING } = OP_MODES
 
 export type ACProfile = {
     /** setpoint step, °C */
@@ -62,6 +63,7 @@ export type ACFeature = (dev: ACDevice, config: DeviceDiscovery) => void
 // exposed: it needs the human detecting (radar) sensor, which units like the H09S1DA (modelJSON
 // support.vision = NON) lack, although they accept and report the values.
 const DEFAULT_FEATURES: ACFeature[] = [
+    energySaver,
     swing,
     jet,
     airclean,
@@ -95,7 +97,8 @@ export default class ACDevice extends TLVDevice {
     // entities that need the AC on, or in some modes
     modeGate = new StateGate<ModeState>(this, () => {
         if (!this.getPowerTLV()) return 'off'
-        // PURIFY_ONLY counts as fan mode
+        // PURIFY_ONLY counts as fan mode. ENERGY_SAVING stays apart from cool: no unit with it has a
+        // cool-only feature to tell whether they work in it.
         return this.getModeTLV() === PURIFY_ONLY ? FAN : this.getModeTLV()
     })
 
@@ -251,11 +254,14 @@ export default class ACDevice extends TLVDevice {
                 if (this.getPowerTLV() === 0) return 'off'
                 // behaves like fan mode with air purify on
                 if (raw === PURIFY_ONLY) return 'fan_only'
+                // a cooling mode, told apart by the preset, see features/energy_saver.ts
+                if (raw === ENERGY_SAVING) return 'cool'
                 return MODES.map(raw)
             },
             read_callback: (val) => {
                 if (typeof val !== 'string') return true
-                // fan <-> PURIFY_ONLY is not a change here; nothing needs to tell them apart
+                // fan <-> PURIFY_ONLY and cool <-> ENERGY_SAVING are not changes here; nothing needs to tell
+                // them apart
                 if (this.modePrev !== val) this.updateClimateAction()
                 this.modePrev = val
                 return true
@@ -324,7 +330,7 @@ export default class ACDevice extends TLVDevice {
 
     updateClimateAction() {
         // also updates query interval
-        const modeTLV = this.getModeTLV()
+        const modeTLV = this.getBaseModeTLV()
 
         let iduRunning = true
         const iduRunningTLVNum = this.getIDUActionRunningTLVNum()
@@ -338,9 +344,6 @@ export default class ACDevice extends TLVDevice {
             action = 'off'
         } else if ((modeTLV === COOL || modeTLV === DRY || modeTLV === HEAT || modeTLV === AUTO) && !iduRunning) {
             action = 'idle'
-        } else if (modeTLV === PURIFY_ONLY) {
-            // fan and purifier only, the compressor is off
-            action = 'fan'
         } else if (modeTLV === AUTO) {
             // TODO: figure out how to detect the actual running mode in Auto
             // For now, clear the reported action.
@@ -393,6 +396,21 @@ export default class ACDevice extends TLVDevice {
 
     getModeTLV() {
         return this.raw_clip_state[T.OP_MODE]
+    }
+
+    /** The mode, with the variants of another mode (PURIFY_ONLY, ENERGY_SAVING) as that mode. */
+    getBaseModeTLV() {
+        const mode = this.getModeTLV()
+        // fan and purifier only, the compressor is off
+        if (mode === PURIFY_ONLY) return FAN
+        if (mode === ENERGY_SAVING) return COOL
+        return mode
+    }
+
+    /** Writes an operating mode as the mode field does, so it also switches the unit on. */
+    writeMode(mode: number) {
+        this.raw_clip_state[T.POWER] = 1
+        this.writeField(this.fields_by_id[T.OP_MODE], mode)
     }
 
     getIDUActionRunningTLVNum() {
