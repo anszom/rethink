@@ -174,7 +174,9 @@ export default class Device extends AABBDevice {
     }
 
     processAABB(buf: Buffer) {
-        this.processCommonStatus(buf, 0x20, 39, this.processStatus)
+        // F_V__F___W.B_2QEUK (LG V9WD128H2B) sends the same 39-byte record wrapped in the 0x0a envelope
+        if (this.processCommonStatus(buf, 0x20, 39, this.processStatus)) return
+        this.processEnvelopedStatus(buf, 0x20, 39, this.processStatus)
     }
 
     processStatus(buf: Buffer) {
