@@ -18,6 +18,7 @@ import Dev_2RES1VE61PFA2 from './devices/2RES1VE61PFA2'
 import Dev_2REB1GLVB1__2 from './devices/2REB1GLVB1__2'
 import Dev_2REBGLUB_2P__ from './devices/2REBGLUB_2P__'
 import Dev_2RES1VE600FWC from './devices/2RES1VE600FWC'
+import Dev_2RES1VE61NFWA from './devices/2RES1VE61NFWA'
 import STUDIO_HOOD from './devices/STUDIO_HOOD'
 import WMVEM1825 from './devices/WMVEM1825'
 import WMHES1738 from './devices/WMHES1738'
@@ -95,6 +96,7 @@ const t2deviceTypes: Record<string, T2Factory> = {
     '2REB1GLVB1__2': Dev_2REB1GLVB1__2,
     '2REBGLUB_2P__': Dev_2REBGLUB_2P__, // LG GBBSJ2CCEP bottom-freezer (EU), BK7234 modem
     '2RES1VE600FWC': Dev_2RES1VE600FWC,
+    '2RES1VE61NFWA': Dev_2RES1VE61NFWA,
     '2REFT1DIC4P_U': Dev_2REFT1DIC4P_U,
     STUDIO_HOOD,
     WMVEM1825,
@@ -154,7 +156,6 @@ const t2deviceTypes: Record<string, T2Factory> = {
     D2211: D0211, // LG XD3A25MB dishwasher (deviceType 204), same 0x18-byte records, checked against bridged LG cloud state
     RC90V9_AUS: RC90U2_WW, // LG DVH9-09B heat pump dryer (AU), same records, checked against bridged LG cloud state
     RH90V9_WW, // LG RC10V9AV2W heat pump dryer, RC90U2_WW's records with two more courses
-    '2RES1VE61NFWA': Dev_2RES1VE600FWC,
     F3P2CYUBW__: F3P2CYUBE__, // LG WM3850HVA front-load washer, same 44-byte record, no TurboWash; checked against the panel
 }
 

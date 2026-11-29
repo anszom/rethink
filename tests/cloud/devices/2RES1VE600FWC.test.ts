@@ -161,4 +161,14 @@ describe(MODEL_ID, () => {
         dev.setProperty('nonsense', 'whatever')
         assert.equal(thinq.outbox.length, 0)
     })
+
+    test('no fresh air filter entity, even if byte [4] reads as REPLACE', () => {
+        const { ha, thinq } = makeDevice()
+        // A 2RES1VE61NFWA capture with cur[4] = 4.
+        thinq.emit('data', buf('AA1E10EC020405010402000001000100020405010402000001000100B9BB'))
+
+        const components = ha.devices[DEVICE_ID].config!.components as Record<string, Record<string, unknown>>
+        assert.equal(components.fresh_air_filter_replace, undefined)
+        assert.equal(ha.devices[DEVICE_ID].properties.fresh_air_filter_replace, undefined)
+    })
 })

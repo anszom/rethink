@@ -86,43 +86,47 @@ export default class Device extends AABBDevice {
         this.setConfig(
             allowExtendedType({
                 ...this.deviceConfig,
-                components: {
-                    fridge_setpoint: {
-                        platform: 'number',
-                        device_class: 'temperature',
-                        unique_id: '$deviceid-fridge_setpoint',
-                        state_topic: '$this/fridge_setpoint',
-                        command_topic: '$this/fridge_setpoint/set',
-                        name: 'Fridge temperature',
-                        ...fridgeRange(unit),
-                    },
-                    freezer_setpoint: {
-                        platform: 'number',
-                        device_class: 'temperature',
-                        unique_id: '$deviceid-freezer_setpoint',
-                        state_topic: '$this/freezer_setpoint',
-                        command_topic: '$this/freezer_setpoint/set',
-                        name: 'Freezer temperature',
-                        ...freezerRange(unit),
-                    },
-                    express_freeze: {
-                        platform: 'switch',
-                        unique_id: '$deviceid-express_freeze',
-                        state_topic: '$this/express_freeze',
-                        command_topic: '$this/express_freeze/set',
-                        icon: 'mdi:snowflake',
-                        name: 'Express Freeze',
-                    },
-                    door: {
-                        platform: 'binary_sensor',
-                        device_class: 'door',
-                        unique_id: '$deviceid-door',
-                        state_topic: '$this/door',
-                        name: 'Door',
-                    },
-                },
+                components: this.components(unit),
             }),
         )
+    }
+
+    components(unit: TemperatureUnit) {
+        return {
+            fridge_setpoint: {
+                platform: 'number',
+                device_class: 'temperature',
+                unique_id: '$deviceid-fridge_setpoint',
+                state_topic: '$this/fridge_setpoint',
+                command_topic: '$this/fridge_setpoint/set',
+                name: 'Fridge temperature',
+                ...fridgeRange(unit),
+            },
+            freezer_setpoint: {
+                platform: 'number',
+                device_class: 'temperature',
+                unique_id: '$deviceid-freezer_setpoint',
+                state_topic: '$this/freezer_setpoint',
+                command_topic: '$this/freezer_setpoint/set',
+                name: 'Freezer temperature',
+                ...freezerRange(unit),
+            },
+            express_freeze: {
+                platform: 'switch',
+                unique_id: '$deviceid-express_freeze',
+                state_topic: '$this/express_freeze',
+                command_topic: '$this/express_freeze/set',
+                icon: 'mdi:snowflake',
+                name: 'Express Freeze',
+            },
+            door: {
+                platform: 'binary_sensor',
+                device_class: 'door',
+                unique_id: '$deviceid-door',
+                state_topic: '$this/door',
+                name: 'Door',
+            },
+        }
     }
 
     start() {
