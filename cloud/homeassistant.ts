@@ -211,6 +211,7 @@ export type ClimateComponent = ComponentInfo & {
     fan_modes?: string[]
     swing_modes?: string[]
     swing_horizontal_modes?: string[]
+    preset_modes?: string[]
 }
 
 export type HumidifierComponent = ComponentInfo & {

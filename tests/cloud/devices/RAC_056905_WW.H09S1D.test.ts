@@ -53,6 +53,19 @@ function notify(...tlv: [number, number][]) {
     return Buffer.concat([Buffer.from([0, 0, 4, 0, 0, 0, 0x87, 2, 4, 0, body.length]), body, Buffer.from([0, 0])])
 }
 
+/** A captured caps reply with some tags replaced (or added). */
+function withCaps(capsHex: string, tags: Record<number, number>) {
+    const orig = buf(capsHex)
+    const tlv = TLV.parse(orig.subarray(11, orig.length - 2))
+    for (const [t, v] of Object.entries(tags)) {
+        const entry = tlv.find((e) => e.t === Number(t))
+        if (entry) entry.v = v
+        else tlv.push({ t: Number(t), v })
+    }
+    const body = Buffer.from(TLV.build(tlv))
+    return hex(Buffer.concat([orig.subarray(0, 10), Buffer.from([body.length]), body, Buffer.from([0, 0])]))
+}
+
 function buildReadyDevice(t: import('node:test').TestContext, capsHex: string, queryHex: string) {
     enableMockTimers(t)
     const ha = new MockHAConnection()
@@ -62,7 +75,7 @@ function buildReadyDevice(t: import('node:test').TestContext, capsHex: string, q
 
     thinq.emit('data', buf(capsHex))
     thinq.emit('data', buf(queryHex))
-    // filter probe timeout, then initMakeSetConfig queries the values again
+    // filter probe timeout, then makeConfig queries the values again
     tickMockTimers(t, 6000)
     thinq.emit('data', buf(queryHex))
 
@@ -159,6 +172,43 @@ describe('RAC_056905_WW H09S1D (fw 0x55703)', () => {
         assert.deepEqual(sent(thinq), [], 'the unit ignores 0x20d while off')
 
         thinq.emit('data', notify([0x1f7, 1], [0x1f9, 0]))
+        assert.ok(sent(thinq).includes(WRITE_ENERGY_60_HEX))
+
+        dev.drop()
+    })
+
+    test('air purify is held while off and re-sent only at power-on', (t) => {
+        const { ha, thinq, dev } = buildReadyDevice(t, H09S1D_CAPS_RESPONSE_HEX, H09S1D_QUERY_RESPONSE_HEX)
+        const sentTLVs = () =>
+            thinq.outbox.map((b) => TLV.parse(b.subarray(11, b.length - 2)).map(({ t, v }) => [t, v]))
+
+        ha.setProperty(DEVICE_ID, 'airclean', 'command', 'ON')
+        assert.deepEqual(sentTLVs(), [], 'not sent while off')
+
+        thinq.emit('data', notify([0x1f7, 1], [0x1f9, 0]))
+        assert.deepEqual(sentTLVs(), [[[0x20f, 1]]])
+
+        thinq.resetRecorder()
+        thinq.emit('data', notify([0x1f9, 4])) // a mode change while on
+        assert.deepEqual(sentTLVs(), [])
+
+        thinq.emit('data', notify([0x1f7, 0]))
+        thinq.emit('data', notify([0x1f7, 1]))
+        assert.deepEqual(sentTLVs(), [[[0x20f, 1]]])
+
+        dev.drop()
+    })
+
+    test('energy limit is not sent when power and mode arrive in one report', (t) => {
+        const { ha, thinq, dev } = buildReadyDevice(t, H09S1D_CAPS_RESPONSE_HEX, H09S1D_QUERY_RESPONSE_HEX)
+        thinq.emit('data', notify([0x1f9, 0])) // still off, in cool
+        ha.setProperty(DEVICE_ID, 'energylimit', 'command', '60%')
+
+        // on in heat: the state is judged after the whole report, not with power on and the old mode
+        thinq.emit('data', notify([0x1f7, 1], [0x1f9, 4]))
+        assert.ok(!sent(thinq).includes(WRITE_ENERGY_60_HEX))
+
+        thinq.emit('data', notify([0x1f9, 0]))
         assert.ok(sent(thinq).includes(WRITE_ENERGY_60_HEX))
 
         dev.drop()
@@ -358,6 +408,33 @@ describe('RAC_056905_WW DC12RT (fw 0x690409)', () => {
         ])
             assert.equal(components[name], undefined, name)
 
+        dev.drop()
+    })
+})
+
+describe('RAC_056905_WW capabilities', () => {
+    // #340/#349: cool, dry, fan and AI (which has no HA mode)
+    test('modes follow 0x2c1, cool-only unit', (t) => {
+        const caps = withCaps(DC12RT_CAPS_RESPONSE_HEX, { 0x2c1: 15 })
+        const { components, dev } = buildReadyDevice(t, caps, DC12RT_QUERY_RESPONSE_HEX)
+        assert.deepEqual(components.climate.modes, ['off', 'cool', 'dry', 'fan_only'])
+        dev.drop()
+    })
+
+    // POT, WIN, DUCT: low, medium, high; DUCT has no auto (#251)
+    test('fan speeds follow 0x2c2', (t) => {
+        const caps = withCaps(DC12RT_CAPS_RESPONSE_HEX, { 0x2c2: 84 })
+        const { components, dev } = buildReadyDevice(t, caps, DC12RT_QUERY_RESPONSE_HEX)
+        assert.deepEqual(components.climate.fan_modes, ['low', 'medium', 'high'])
+        dev.drop()
+    })
+
+    // #295: S3NW18TZXBA reports racMode in 0x2cb
+    test('racMode from 0x2cb when 0x2cc is 0', (t) => {
+        const caps = withCaps(DC12RT_CAPS_RESPONSE_HEX, { 0x2cc: 0, 0x2cb: 4 })
+        const { components, dev } = buildReadyDevice(t, caps, DC12RT_QUERY_RESPONSE_HEX)
+        assert.ok(components.autodry)
+        assert.equal(components.energysave, undefined) // 0x2cc = 6 had it
         dev.drop()
     })
 })
