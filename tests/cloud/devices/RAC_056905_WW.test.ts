@@ -4,6 +4,7 @@ import DUT from '@/cloud/devices/RAC_056905_WW'
 import type { Metadata } from '@/cloud/thinq'
 import { MockHAConnection, MockThinq2Device, buf, hex } from '@/tests/helpers/mocks'
 import { enableMockTimers, tickMockTimers } from '@/tests/helpers/timers'
+import * as TLV from '@/util/tlv'
 
 const DEVICE_ID = 'test-id'
 const MODEL_ID = 'RAC_056905_WW'
@@ -58,9 +59,13 @@ const DISPLAY_ON_NOTIFY_HEX = '0000040000008702047D0287C1BF4D'
 const WRITE_DISPLAY_ON_HEX = '010104000000650201010287C1E95D'
 const WRITE_DISPLAY_OFF_HEX = '010104000000650201010287C0F97C'
 
-// Bytes that the device sends in response to specific HA setProperty calls.
-const WRITE_MODE_FAN_ONLY_HEX = '01010400000065020101067E427E837F80B452'
-const WRITE_MODE_HEAT_HEX = '01010400000065020101077E447E837F902AF936'
+// Device notification: 0x2b3 (power) = 223
+const POWER_223_NOTIFY_HEX = '0000040000008702040003ACD0DF0000'
+
+// Bytes that the device sends in response to specific HA setProperty calls. Mode writes attach
+// 0x1f7=1 (7DC1), which the captures lack: ACDevice always powers on with a mode write.
+const WRITE_MODE_FAN_ONLY_HEX = '01010400000065020101087E427DC17E837F80E609'
+const WRITE_MODE_HEAT_HEX = '01010400000065020101097E447DC17E837F902AFD3D'
 const WRITE_POWER_OFF_HEX = '01010400000065020101027DC00576'
 
 function makeDevice() {
@@ -73,7 +78,7 @@ function makeDevice() {
     return { ha, thinq, dev }
 }
 
-/** Bring the device through the full caps->values->initMakeSetConfig flow using mock timers.
+/** Bring the device through the full caps->values->makeConfig flow using mock timers.
  *  Returns the device with config installed and thinq recorder cleared. */
 function buildReadyDevice(t: import('node:test').TestContext) {
     enableMockTimers(t)
@@ -91,6 +96,16 @@ function buildReadyDevice(t: import('node:test').TestContext) {
     return { ha, thinq, dev }
 }
 
+/** A device notification carrying the given TLVs (the CRC is not checked). */
+function notify(...tlv: [number, number][]) {
+    const body = Buffer.from(TLV.build(tlv.map(([t, v]) => ({ t, v }))))
+    return Buffer.concat([Buffer.from([0, 0, 4, 0, 0, 0, 0x87, 2, 4, 0, body.length]), body, Buffer.from([0, 0])])
+}
+
+/** The TLVs of each frame sent to the unit. */
+const tlvsSent = (thinq: MockThinq2Device) =>
+    thinq.outbox.map((b) => TLV.parse(b.subarray(11, b.length - 2)).map(({ t, v }) => [t, v]))
+
 describe(MODEL_ID, () => {
     test('verified S4NW12JA31A exposes and reports the display light', (t) => {
         enableMockTimers(t)
@@ -101,7 +116,7 @@ describe(MODEL_ID, () => {
         thinq.emit('data', buf(DISPLAY_OFF_QUERY_RESPONSE_HEX))
         tickMockTimers(t, 6000)
 
-        // initMakeSetConfig() issues a fresh values query; replay its captured
+        // makeConfig() issues a fresh values query; replay its captured
         // response now that the display field is registered.
         thinq.emit('data', buf(DISPLAY_OFF_QUERY_RESPONSE_HEX))
 
@@ -188,7 +203,7 @@ describe(MODEL_ID, () => {
 
         assert.equal(ha.getProperty(DEVICE_ID, 'climate', 'current_temperature'), 20.5) // 0x29 / 2
         assert.equal(ha.getProperty(DEVICE_ID, 'climate', 'temperature_state'), 19) // 0x26 / 2
-        assert.equal(ha.getProperty(DEVICE_ID, 'climate', 'fan_mode_state'), 'low') // 0x1FA=3
+        assert.equal(ha.getProperty(DEVICE_ID, 'climate', 'fan_mode_state'), 'low-medium') // 0x1FA=3
         assert.equal(ha.getProperty(DEVICE_ID, 'climate', 'mode_state'), 'heat') // 0x1F9=4 with power=ON
         assert.equal(ha.getProperty(DEVICE_ID, 'climate', 'swing_mode_state'), 'off') // 0x321=0
         assert.equal(ha.getProperty(DEVICE_ID, 'climate', 'swing_horizontal_mode_state'), 'off') // 0x322=0
@@ -201,6 +216,66 @@ describe(MODEL_ID, () => {
         // energysave is mode-dependent (cool only). With mode=heat its read_callback returns false,
         // so it must NOT have been published.
         assert.ok(!ha.getProperty(DEVICE_ID, 'energysave', 'state'), 'energysave suppressed in heat mode')
+
+        dev.drop()
+    })
+
+    test('energysave is held outside cool and re-sent on entering cool', (t) => {
+        const { ha, thinq, dev } = buildReadyDevice(t)
+        const sentTLVs = () => tlvsSent(thinq)
+
+        ha.setProperty(DEVICE_ID, 'energysave', 'command', 'ON') // in heat
+        assert.deepEqual(sentTLVs(), [])
+
+        thinq.emit('data', notify([0x1f9, 0]))
+        assert.deepEqual(sentTLVs(), [[[0x20d, 1]]])
+
+        thinq.resetRecorder()
+        thinq.emit('data', notify([0x1f9, 4]))
+        thinq.emit('data', notify([0x1f9, 0]))
+        assert.deepEqual(sentTLVs(), [[[0x20d, 1]]])
+
+        dev.drop()
+    })
+
+    test('filter usage from the private command, with a reset', (t) => {
+        enableMockTimers(t)
+        const { ha, thinq, dev } = makeDevice()
+        // private command frames sent: [sub command, command]
+        const privSent = () => thinq.outbox.filter((b) => b[1] === 0xff).map((b) => [b[8], b[11]])
+        // the unit's filter data: used 120 h, lifetime 2000 h, last reset 2026-05-04
+        const filterData = () => {
+            const data = Buffer.alloc(1 + 3 * 4)
+            data.writeUInt32LE(120, 1)
+            data.writeUInt32LE(2000, 5)
+            data.writeUInt32LE(20260504, 9)
+            const head = Buffer.from([0x02, 0xff, 4, 0, 0, 0, 0x87, 0xfd, 0x03, 0, data.length])
+            return Buffer.concat([head, data, Buffer.from([0, 0])])
+        }
+
+        thinq.emit('data', buf(CAPS_RESPONSE_HEX))
+        thinq.emit('data', buf(QUERY_RESPONSE_HEX))
+        thinq.resetRecorder()
+        tickMockTimers(t, 1000) // setMaskingInfo settles, the probe goes out
+        assert.deepEqual(privSent(), [[0x02, 0x02]], 'filter query')
+        assert.ok(!(DEVICE_ID in ha.devices), 'config waits for the probe')
+
+        thinq.emit('data', filterData())
+        const components = ha.devices[DEVICE_ID]!.config!.components
+        assert.ok(components.filterused && components.filterlife && components.changeddate && components.filterreset)
+        assert.equal(ha.getProperty(DEVICE_ID, 'filterused', 'state'), 120)
+        assert.equal(ha.getProperty(DEVICE_ID, 'filterlife', 'state'), 2000)
+        assert.equal(ha.getProperty(DEVICE_ID, 'changeddate', 'state'), '2026-05-04')
+
+        // a reset queries first, then writes the reset with the known lifetime
+        thinq.resetRecorder()
+        ha.setProperty(DEVICE_ID, 'filterreset', 'command', 'PRESS')
+        assert.deepEqual(privSent(), [[0x02, 0x02]])
+        thinq.emit('data', filterData())
+        assert.deepEqual(privSent(), [
+            [0x02, 0x02],
+            [0x01, 0x02],
+        ])
 
         dev.drop()
     })
@@ -256,6 +331,40 @@ describe(MODEL_ID, () => {
         }
         assert.equal(thinq.outbox.length, 1)
         assert.equal(hex(thinq.outbox[0]), CAPS_REQUEST_HEX.toUpperCase())
+        dev.drop()
+    })
+    test('power sensor keeps the bias correction for a unit without MOMENTARY_OUTDOOR', (t) => {
+        // the captured caps advertise accumMode 0x2d5 = 3 (ACCUMULATE_INDOOR + MOMENTARY_INOUTDOOR)
+        const { ha, thinq, dev } = buildReadyDevice(t)
+        thinq.emit('data', buf(POWER_223_NOTIFY_HEX))
+        assert.equal(ha.getProperty(DEVICE_ID, 'energy_current', 'state'), 163) // 223 - 60
+        dev.drop()
+    })
+
+    test('Jet follows the mode and is re-sent on entering a Jet mode', (t) => {
+        // the captured caps advertise Jet in cool and heat; the unit is on, in heat
+        const { ha, thinq, dev } = buildReadyDevice(t)
+
+        ha.setProperty(DEVICE_ID, 'jet', 'command', 'ON')
+        assert.deepEqual(tlvsSent(thinq), [[[0x323, 2]]])
+
+        thinq.resetRecorder()
+        thinq.emit('data', notify([0x1f9, 0])) // to cool: the cool code
+        assert.deepEqual(tlvsSent(thinq), [[[0x323, 1]]])
+
+        thinq.resetRecorder()
+        thinq.emit('data', notify([0x1f9, 2])) // fan: no Jet, nothing sent
+        thinq.emit('data', notify([0x1f7, 0]))
+        assert.deepEqual(tlvsSent(thinq), [])
+        thinq.emit('data', notify([0x1f7, 1], [0x1f9, 0]))
+        assert.deepEqual(tlvsSent(thinq), [[[0x323, 1]]])
+
+        // a reading outside a Jet mode is ignored
+        thinq.emit('data', notify([0x323, 1]))
+        assert.equal(ha.getProperty(DEVICE_ID, 'jet', 'state'), 'ON')
+        thinq.emit('data', notify([0x1f9, 2], [0x323, 0]))
+        assert.equal(ha.getProperty(DEVICE_ID, 'jet', 'state'), 'ON')
+
         dev.drop()
     })
 })

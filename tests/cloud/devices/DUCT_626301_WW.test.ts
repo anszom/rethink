@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import DUT from '@/cloud/devices/DUCT_626301_WW'
 import type { Metadata } from '@/cloud/thinq'
 import { MockHAConnection, MockThinq2Device, buf } from '@/tests/helpers/mocks'
+import { enableMockTimers, tickMockTimers } from '@/tests/helpers/timers'
+import { parse } from '@/util/tlv'
 
 const DEVICE_ID = 'test-id'
 const MODEL_ID = 'DUCT_626301_WW'
@@ -41,20 +43,22 @@ function makeDevice() {
     return { ha, thinq, dev }
 }
 
-function buildReadyDevice() {
+function buildReadyDevice(t: import('node:test').TestContext) {
+    enableMockTimers(t)
     const { ha, thinq, dev } = makeDevice()
 
     thinq.resetRecorder()
     thinq.emit('data', buf(CAPS_RESPONSE_HEX))
     thinq.emit('data', buf(QUERY_RESPONSE_HEX))
+    tickMockTimers(t, 500)
     thinq.resetRecorder()
 
     return { ha, thinq, dev }
 }
 
 describe(MODEL_ID, () => {
-    test('captured state publishes the climate configuration', () => {
-        const { ha, dev } = buildReadyDevice()
+    test('captured state publishes the climate configuration', (t) => {
+        const { ha, dev } = buildReadyDevice(t)
 
         const device = ha.devices[DEVICE_ID]
         assert.ok(device, 'HA configuration published')
@@ -64,13 +68,16 @@ describe(MODEL_ID, () => {
         assert.equal(climate.platform, 'climate')
         assert.equal(climate.temp_step, 1)
         assert.equal(climate.precision, 0.5)
+        assert.equal(climate.min_temp, 18)
+        assert.equal(climate.max_temp, 30)
+        assert.deepEqual(climate.modes, ['off', 'cool', 'dry', 'fan_only', 'heat', 'auto'])
         assert.deepEqual(climate.fan_modes, ['low', 'medium', 'high', 'auto'])
 
         dev.drop()
     })
 
-    test('captured state publishes expected climate values', () => {
-        const { ha, thinq, dev } = buildReadyDevice()
+    test('captured state publishes expected climate values', (t) => {
+        const { ha, thinq, dev } = buildReadyDevice(t)
 
         thinq.emit('data', buf(QUERY_RESPONSE_HEX))
 
@@ -82,8 +89,8 @@ describe(MODEL_ID, () => {
         dev.drop()
     })
 
-    test('fan mode mapping matches the device values', () => {
-        const { ha, dev } = buildReadyDevice()
+    test('fan mode mapping matches the device values', (t) => {
+        const { ha, dev } = buildReadyDevice(t)
 
         dev.processKeyValue(0x1fa, 2)
         assert.equal(ha.getProperty(DEVICE_ID, 'climate', 'fan_mode_state'), 'low')
@@ -96,6 +103,39 @@ describe(MODEL_ID, () => {
 
         dev.processKeyValue(0x1fa, 8)
         assert.equal(ha.getProperty(DEVICE_ID, 'climate', 'fan_mode_state'), 'auto')
+
+        dev.drop()
+    })
+
+    test('setting cool from off sends one packet with power and mode', (t) => {
+        const { ha, thinq, dev } = buildReadyDevice(t)
+
+        ha.setProperty(DEVICE_ID, 'climate', 'mode_command', 'cool')
+
+        assert.equal(thinq.outbox.length, 1)
+        const fields = parse(thinq.outbox[0].subarray(11, -2)).map(({ t, v }) => [t, v])
+        assert.deepEqual(fields, [
+            [0x1f9, 0],
+            [0x1f7, 1],
+            [0x1fa, 2],
+            [0x1fe, 52],
+        ])
+
+        dev.drop()
+    })
+
+    test('setting fan Auto writes code 8', (t) => {
+        const { ha, thinq, dev } = buildReadyDevice(t)
+
+        ha.setProperty(DEVICE_ID, 'climate', 'fan_mode_command', 'auto')
+
+        assert.equal(thinq.outbox.length, 1)
+        const fields = parse(thinq.outbox[0].subarray(11, -2)).map(({ t, v }) => [t, v])
+        assert.deepEqual(fields, [
+            [0x1fa, 8],
+            [0x1f9, 2],
+            [0x1fe, 52],
+        ])
 
         dev.drop()
     })
