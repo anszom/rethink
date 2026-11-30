@@ -2,6 +2,7 @@ import ACDevice from './ac/ac_device'
 import { Device as Thinq2Device } from '../thinq2/device'
 import { type Connection, type DeviceDiscovery } from '../homeassistant'
 import { type Metadata } from '../thinq'
+import { addOptionalSensorField } from './ac/tlv_entities'
 import * as T from './ac/tags'
 
 /**
@@ -30,5 +31,17 @@ export default class Device extends ACDevice {
             config['components']['energy_total'] = energy
             this.addField(config, { id: T.ENERGY_RUN, name: '', comp: 'energy_total', writable: false })
         }
+
+        const hours = { device_class: 'duration', unit_of_measurement: 'h' }
+        addOptionalSensorField(
+            this,
+            config,
+            T.FILTER_REMAINING,
+            'filterremaining',
+            'Filter remaining time',
+            'mdi:air-filter',
+            hours,
+        )
+        addOptionalSensorField(this, config, T.FILTER_LIFE, 'filterlife', 'Filter life time', 'mdi:air-filter', hours)
     }
 }
