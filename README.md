@@ -59,6 +59,7 @@ the second one is the model it is sold as.
 | F_V7_Y\_\_\_W.B\_\_QEUK                          | F2V5PS0W, Front-Load Washing Machine             | 👍 mostly working            |
 | VCDWL2QEUK                                       | F4X7511TWS, Front-Load Washing Machine           | 👍 mostly working            |
 | G2V7_Y\_\_\_W.B_2QEUK                            | F2NX50S9TKC, Front-Load Washing Machine          | 👍 mostly working            |
+| V_V\_\_Y\_\_\_W.B_2QEUK                          | F4X1009NWB, Front-Load Washing Machine           | 🫤 preliminary support       |
 | Y_VB_Y\_\_\_W.B32QEUK                            | F14R76BSTA and F4W1175YW Washing Machines        | 👍 mostly working            |
 | T1789EFH_F                                       | WT7300CW, Top-Load Washing Machine               | 👍 mostly working            |
 | TLVE5BB                                          | WT21BWV6, Top-Load Washing Machine               | 🫤 preliminary, read-only    |

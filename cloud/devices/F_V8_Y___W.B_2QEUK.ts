@@ -29,8 +29,8 @@ const STATUS = Enum.of({
 })
 
 export default class Device extends AABBDevice {
-    constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata) {
-        super(HA, thinq, false)
+    constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata, autoAck = false) {
+        super(HA, thinq, autoAck)
         this.setConfig(
             allowExtendedType({
                 ...HADevice.config(meta, { name: 'LG Washer' }),
