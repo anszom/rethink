@@ -161,8 +161,15 @@ const t2deviceTypes: Record<string, T2Factory> = {
     F3P2CYUBW__: F3P2CYUBE__, // LG WM3850HVA front-load washer, same 44-byte record, no TurboWash; checked against the panel
 }
 
+// A ThinQ2 module often opens a new MQTT session before the old TCP socket has closed.
+// Publishing availability=offline on the dying socket makes Home Assistant flip
+// on/unavailable at the same timestamp (WV5-1275W: 0xEB then 0xBD every couple of minutes).
+export const AVAILABILITY_GRACE_MS = 5000
+
 class Bridge {
     haDevices = new Map<string, HADevice>()
+    private offlineTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
     constructor(readonly HA: Connection) {
         HA.on('discovery', () => {
             this.haDevices.forEach((ha) => ha.publishConfig())
@@ -173,10 +180,18 @@ class Bridge {
         })
     }
 
+    private cancelOffline(id: string) {
+        const timer = this.offlineTimers.get(id)
+        if (!timer) return
+        clearTimeout(timer)
+        this.offlineTimers.delete(id)
+    }
+
     newDevice(thinqdev: AnyDevice) {
         const meta = thinqdev.meta
-        const oldDevice = this.haDevices.get(thinqdev.id)
-        if (oldDevice) oldDevice.drop()
+        this.cancelOffline(thinqdev.id)
+        // Replacing an existing handler: do not publish offline, the new session is already here.
+        this.haDevices.delete(thinqdev.id)
 
         let hadevice: HADevice | undefined
 
@@ -205,10 +220,16 @@ class Bridge {
     }
 
     dropDevice(ha: HADevice) {
-        if (this.haDevices.get(ha.id) === ha) {
-            this.haDevices.delete(ha.id)
-            ha.drop()
-        }
+        if (this.haDevices.get(ha.id) !== ha) return
+        this.haDevices.delete(ha.id)
+        this.cancelOffline(ha.id)
+        this.offlineTimers.set(
+            ha.id,
+            setTimeout(() => {
+                this.offlineTimers.delete(ha.id)
+                if (!this.haDevices.has(ha.id)) ha.drop()
+            }, AVAILABILITY_GRACE_MS),
+        )
     }
 }
 
