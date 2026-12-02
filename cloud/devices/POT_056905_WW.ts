@@ -4,7 +4,7 @@ import { type Connection } from '../homeassistant'
 import { type Metadata } from '../thinq'
 
 /**
- * LG Portable Air Conditioner Model LP1022FVSM
+ * LG Portable Air Conditioner Models LP1022FVSM, LP1419IVSM
  * ThinQ model POT_056905_WW
  */
 export default class Device extends ACDevice {

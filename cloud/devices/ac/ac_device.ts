@@ -16,8 +16,9 @@ import { swing } from './features/swing'
 import { jet } from './features/jet'
 import { timers } from './features/timers'
 import { autodry } from './features/autodry'
-import { powerMeter } from './features/power_meter'
+import { energyMeter, powerMeter } from './features/power_meter'
 import { diagnostics } from './features/diagnostics'
+import { mFilter } from './features/filter_mfilter'
 import { airclean } from './features/airclean'
 import { energy } from './features/energy'
 import { humidity } from './features/humidity'
@@ -71,7 +72,9 @@ const DEFAULT_FEATURES: ACFeature[] = [
     timers,
     autodry,
     powerMeter,
+    energyMeter,
     diagnostics,
+    mFilter,
     humidity,
     comfort,
     windowDetection,
