@@ -22,7 +22,7 @@ export class PrivFilter {
     /** Queries the filter data, then calls `ready` once it is in or the query timed out. */
     probe(ready: () => void) {
         if (this.dev.caps.has('mFilter', T.MFILTER_1 | T.MFILTER_200)) {
-            // units with mFilter manage the filter differently, which is not supported
+            // units with mFilter report the filter in the values instead
             ready()
             return
         }

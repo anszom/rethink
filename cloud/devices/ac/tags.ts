@@ -35,10 +35,10 @@ export const STOP_TIMER = 0x21b // minutes
 export const START_TIMER = 0x21c // minutes
 
 export const POWER_METER = 0x2b3 // W
-export const ENERGY_RUN = 0x232 // Wh used since the unit was switched on (POT_056905_WW)
+export const ENERGY_ACCUM = 0x232 // Wh
 export const ERROR_CODE = 0x221
-export const FILTER_REMAINING = 0x355 // h, counts down while the unit runs (POT_056905_WW)
-export const FILTER_LIFE = 0x356 // h
+export const FILTER_REMAINING = 0x355 // airState.filterMngState.remainTime, h
+export const FILTER_LIFE = 0x356 // airState.filterMngState.maxTime, h
 export const IDU_THERMO_ON = 0x189 // the indoor unit is actively cooling/heating
 export const IDU_RUNNING_ALT = 0x6c // as IDU_THERMO_ON, on units without it
 export const CAPACITY = 0x32e // kBTU/h
@@ -65,7 +65,7 @@ export const CAPS_DISPLAY = 0x2d6
 export const CAPS_EEPROM_CHECKSUM = 0x2da // present in every caps reply seen so far
 export const CAPS_AIR_POLUTION = 0x2dd // support.airPolution
 export const CAPS_COMMON_FUNC = 0x2f0 // commonFunc
-export const CAPS_MFILTER = 0x2f1
+export const CAPS_MFILTER = 0x2f1 // support.mFilter
 export const CAPS_RAC_MODE_EXT = 0x34f // racModeExt
 export const CAPS_RAC_MODE_EXT2 = 0x350
 export const CAPS_SAC_SUBMODE = 0x374 // sacSubMode
@@ -102,6 +102,7 @@ export const RESERVE_TIMEBS_ONOFF = 0x10
 export const RESERVE_SLEEP_TIMER_12H = 0x4000
 
 // CAPS_ACCUM_MODE bits
+export const ACCUM_ACCUMULATE_INDOOR = 0x1
 export const ACCUM_MOMENTARY_INOUTDOOR = 0x2
 export const ACCUM_MOMENTARY_OUTDOOR = 0x4
 
@@ -109,7 +110,7 @@ export const ACCUM_MOMENTARY_OUTDOOR = 0x4
 export const DISPLAY_BRIGHTNESS_CONTROL = 0x2
 export const DISPLAY_RAC_88_CONTROL = 0x8000
 
-// CAPS_MFILTER bits: units with these manage the filter differently, see initProbeForFilter
+// CAPS_MFILTER bits: units with these report the filter in the values
 export const MFILTER_1 = 0x1
 export const MFILTER_200 = 0x200
 

@@ -8,27 +8,26 @@ import { enableMockTimers, tickMockTimers } from '@/tests/helpers/timers'
 const DEVICE_ID = 'test-id'
 const META: Metadata = { modelId: 'POT_056905_WW', modelName: 'LP1419IVSM', swVersion: '115100' }
 
-// Real packet captures from an LG LP1419IVSM, 2026-11-30.
-
-// 0x2d5=3: MOMENTARY_INOUTDOOR (power meter)
+// Live captures from an LP1419IVSM (firmware 115100). Its capabilities include ACCUMULATE_INDOOR +
+// MOMENTARY_INOUTDOOR (0x2d5) and MFILTER_1 (0x2f1).
 const CAPS_RESPONSE_HEX =
     '000004000000A70201F845' +
     'B01011B047B09054B0C1B103B35010B4C7B541B543B6A0045BB6F0115100BD01B85020B8903CB8D0' +
     '20B9103CBC41BD47B5C0B61020B646B5C1B61032B646B5C2B61032B64646AC'
 
-// While cooling: 0x232=317 (Wh used since switched on), 0x355=217 and 0x356=250 (filter remaining time and life, h)
+// cooling: 0x232=317, 0x355=217, 0x356=250
 const QUERY_RESPONSE_HEX =
     '000004000000A70204FB48' +
     '7E407DC17E867F502F7F9020C84086903986C08700884089408A10178A50538A8F8CA0013D8CD043' +
     'ACE001F2D550D9D590FACAD066CB10B8CB8CCBCFCC106FCC90871B01C0C0AC40A121'
 
-// Ten minutes later: 0x232=411
+// ten minutes later: 0x232=411
 const QUERY_RESPONSE_LATER_HEX =
     '000004000000A70204C948' +
     '7E407DC17E867F50317F9020C840868086D0388700884089408A102E8A50518A8F8CA0019B8CD025' +
     'ACE00402D550D8D590FACAD056CB10A4CB8CCBCFCC1054CC908A1B01C0C0AC40F612'
 
-// While off: 0x1f7=0, 0x232=0, 0x355=216
+// switched off: 0x1f7=0, 0x232=0, 0x355=216
 const QUERY_RESPONSE_OFF_HEX =
     '000004000000A702043D43' +
     '7E407DC07E827F502F7F9032C85064868086C08700884089408A028A50568A808C808CC0ACD032D5' +
@@ -52,7 +51,7 @@ function buildReadyDevice(t: import('node:test').TestContext, capsHex: string, q
 }
 
 describe('POT_056905_WW LP1419IVSM (fw 115100)', () => {
-    test('energy used since the unit was switched on', (t) => {
+    test('energy counts from switch-on and reads 0 while off', (t) => {
         const { ha, thinq, dev } = buildReadyDevice(t, CAPS_RESPONSE_HEX, QUERY_RESPONSE_HEX)
         assert.equal(ha.getProperty(DEVICE_ID, 'energy_total', 'state'), 317)
 
@@ -65,7 +64,7 @@ describe('POT_056905_WW LP1419IVSM (fw 115100)', () => {
         dev.drop()
     })
 
-    test('filter remaining time, counting down while the unit runs, and filter life', (t) => {
+    test('filter remaining time counts down, filter lifetime stays', (t) => {
         const { ha, thinq, dev } = buildReadyDevice(t, CAPS_RESPONSE_HEX, QUERY_RESPONSE_HEX)
         assert.equal(ha.getProperty(DEVICE_ID, 'filterremaining', 'state'), 217)
         assert.equal(ha.getProperty(DEVICE_ID, 'filterlife', 'state'), 250)
