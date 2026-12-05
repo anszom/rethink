@@ -389,7 +389,7 @@ describe('RAC_056905_WW DC12RT (fw 0x690409)', () => {
         assert.equal(components.climate.max_temp, 30)
         assert.equal(components.energysave?.platform, 'switch')
         assert.equal(components.autodry?.platform, 'binary_sensor')
-        assert.equal(components.sleeptimer.max, 15)
+        assert.equal(components.sleeptimer.max, 7) // SLEEP_TIMER, no SLEEP_TIMER_12H
         assert.ok(components.starttimer)
 
         // the unit ignores 0x21f writes, and none of the newer features are advertised

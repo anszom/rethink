@@ -8,18 +8,19 @@ export function timers(dev: ACDevice, config: DeviceDiscovery) {
     const caps = dev.caps
     const reserve = caps.reserve
 
-    if (reserve & T.RESERVE_SLEEP_TIMER) {
-        // 15h - displayed in hex as "FH"
-        addTimerField(dev, config, T.SLEEP_TIMER, 'sleeptimer', 'Sleep timer', 'mdi:bed-clock', 15)
+    // SLEEP_TIMER_12H without SLEEP_TIMER on some window and portable units
+    if (reserve & (T.RESERVE_SLEEP_TIMER | T.RESERVE_SLEEP_TIMER_12H)) {
+        // the ThinQ app's limit for each bit
+        const hours = caps.has('reserve', T.RESERVE_SLEEP_TIMER_12H) ? 12 : 7
+        addTimerField(dev, config, T.SLEEP_TIMER, 'sleeptimer', 'Sleep timer', 'mdi:bed-clock', hours)
 
         // can only be set while the AC is on (owner's manuals of the DC12RT and H09S1D)
         const whileOn = dev.runningIn('AC on')
-        const hours = caps.has('reserve', T.RESERVE_SLEEP_TIMER_12H) ? 12 : 7
         dev.fields_by_id[T.SLEEP_TIMER].write_callback = () => dev.modeGate.met(whileOn)
         dev.describeFeature(
             config,
             'sleeptimer',
-            `Turns the AC off after the set time (the remote allows up to ${hours} h). In Cooling it raises the ` +
+            `Turns the AC off after the set time (up to ${hours} h). In Cooling it raises the ` +
                 'temperature by up to 2 °C for a more comfortable sleep.',
             whileOn,
         )

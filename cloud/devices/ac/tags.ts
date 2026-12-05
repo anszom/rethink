@@ -96,6 +96,8 @@ export const RAC_SUBMODE_SWING_H = 0x20
 export const RESERVE_SLEEP_TIMER = 0x1
 export const RESERVE_ONOFF_TIMER = 0x4
 export const RESERVE_TIMEBS_ONOFF = 0x10
+// unnamed in the modelJSON (@temp8); alone, it makes the ThinQ app offer a 12 h sleep timer, against
+// 7 h for SLEEP_TIMER alone (tested with a simulated WIN_056905_WW)
 export const RESERVE_SLEEP_TIMER_12H = 0x4000
 
 // CAPS_ACCUM_MODE bits

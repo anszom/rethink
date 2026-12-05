@@ -96,6 +96,28 @@ describe('WIN_056905_WW', () => {
         dev.drop()
     })
 
+    for (const [unit, capsHex, queryHex, max] of [
+        ['SLEEP_TIMER (0x2d3 = 0x7)', U346_CAPS_RESPONSE_HEX, U346_QUERY_RESPONSE_HEX, 7],
+        ['SLEEP_TIMER_12H alone (0x2d3 = 0x5016)', LW1022_CAPS_RESPONSE_HEX, LW1022_QUERY_RESPONSE_HEX, 12],
+    ] as const) {
+        test(`sleep timer up to ${max} h from ${unit}`, (t) => {
+            const { ha, dev } = buildReadyDevice(t, capsHex, queryHex)
+            const components = ha.devices[DEVICE_ID]!.config!.components as Record<string, any>
+            assert.equal(components.sleeptimer?.max, max)
+            dev.drop()
+        })
+    }
+
+    test('sleep timer write, in minutes', (t) => {
+        // the LW1022FVSM capture is running
+        const { ha, thinq, dev } = buildReadyDevice(t, LW1022_CAPS_RESPONSE_HEX, LW1022_QUERY_RESPONSE_HEX)
+
+        ha.setProperty(DEVICE_ID, 'sleeptimer', 'command', '1.5')
+        assert.deepEqual(sentTLV(thinq), [[[0x21a, 90]]])
+
+        dev.drop()
+    })
+
     test('publishes the values of a running unit', (t) => {
         const { ha, dev } = buildReadyDevice(t, LW1022_CAPS_RESPONSE_HEX, LW1022_QUERY_RESPONSE_HEX)
         const get = (topic: string) => ha.getProperty(DEVICE_ID, 'climate', topic)
