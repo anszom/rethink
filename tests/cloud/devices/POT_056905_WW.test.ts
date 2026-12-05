@@ -40,6 +40,7 @@ const QUERY_RESPONSE_HEX =
 const WRITE_MODE_DRY_HEX = '01010400000065020101097E417DC17E827F902AC337'
 const WRITE_MODE_FAN_ONLY_HEX = '01010400000065020101097E427DC17E827F90293B21'
 const WRITE_POWER_OFF_HEX = '01010400000065020101027DC00576'
+const WRITE_SWING_ON_HEX = '0101040000006502010103C8506471D7' // 0x321=100
 
 function makeDevice() {
     const ha = new MockHAConnection()
@@ -99,9 +100,19 @@ describe(MODEL_ID, () => {
         assert.equal(ha.getProperty(DEVICE_ID, 'climate', 'current_temperature'), 19.5) // 0x27 / 2
         assert.equal(ha.getProperty(DEVICE_ID, 'climate', 'temperature_state'), 20.5) // 0x29 / 2
 
-        // The captured values response contains 0x321=0, but this wrapper uses 0x322 for swing_mode,
-        // so swing state should not be published from this packet.
-        assert.ok(!ha.getProperty(DEVICE_ID, 'climate', 'swing_mode_state'), 'swing mode absent from capture')
+        // 0x2cd = 0x10 (SWING_UP_DOWN), and the values carry 0x321, not 0x322
+        assert.equal(ha.getProperty(DEVICE_ID, 'climate', 'swing_mode_state'), 'off') // 0x321=0
+
+        dev.drop()
+    })
+
+    test('HA write climate-swing_mode=on writes the vertical swing', (t) => {
+        const { ha, thinq, dev } = buildReadyDevice(t)
+
+        ha.setProperty(DEVICE_ID, 'climate', 'swing_mode_command', 'on')
+
+        assert.equal(thinq.outbox.length, 1)
+        assert.equal(hex(thinq.outbox[0]), WRITE_SWING_ON_HEX)
 
         dev.drop()
     })

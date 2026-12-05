@@ -111,29 +111,29 @@ describe(MODEL_ID + ' (ThinQ1)', () => {
         assert.equal(p.mode, 'off')
         assert.equal(p.current_temperature, 21)
         assert.equal(p.temperature, 24)
-        assert.equal(p.fan_mode, 'very low')
+        assert.equal(p.fan_mode, 'low')
         assert.equal(p.swing_mode, 'off')
         assert.equal(p.swing_horizontal_mode, '3')
         assert.equal(p.jet, 'OFF')
         assert.equal(p.airclean, 'OFF')
     })
 
-    test('cool 23C very high fan, vertical swing on', () => {
+    test('cool 23C high fan, vertical swing on', () => {
         const { ha, thinq } = makeDevice()
         thinq.emit('data', SAMPLE_COOL_23_HIGH)
         const p = ha.devices[DEVICE_ID].properties
         assert.equal(p.mode, 'cool')
         assert.equal(p.temperature, 23)
-        assert.equal(p.fan_mode, 'very high')
+        assert.equal(p.fan_mode, 'high')
         assert.equal(p.swing_mode, 'on')
     })
 
-    test('fan_only with fan very low and horizontal step 3', () => {
+    test('fan_only with fan low and horizontal step 3', () => {
         const { ha, thinq } = makeDevice()
         thinq.emit('data', SAMPLE_FAN_ONLY_LOW)
         const p = ha.devices[DEVICE_ID].properties
         assert.equal(p.mode, 'fan_only')
-        assert.equal(p.fan_mode, 'very low')
+        assert.equal(p.fan_mode, 'low')
         assert.equal(p.swing_mode, 'off')
         assert.equal(p.swing_horizontal_mode, '3')
     })
@@ -184,7 +184,7 @@ describe(MODEL_ID + ' (ThinQ1)', () => {
         thinq.resetRecorder()
 
         ha.setProperty(DEVICE_ID, 'climate', 'temperature_command', '21.0')
-        ha.setProperty(DEVICE_ID, 'climate', 'fan_mode_command', 'high')
+        ha.setProperty(DEVICE_ID, 'climate', 'fan_mode_command', 'medium-high')
         ha.setProperty(DEVICE_ID, 'climate', 'swing_mode_command', 'on')
         ha.setProperty(DEVICE_ID, 'climate', 'swing_horizontal_mode_command', '1-3')
         ha.setProperty(DEVICE_ID, 'jet', 'command', 'ON')
@@ -227,7 +227,7 @@ describe(MODEL_ID + ' (ThinQ1)', () => {
         const p = ha.devices[DEVICE_ID].properties
         assert.equal(p.mode, 'cool')
         assert.equal(p.temperature, 23, 'a later placeholder does not overwrite real state')
-        assert.equal(p.fan_mode, 'very high')
+        assert.equal(p.fan_mode, 'high')
     })
 
     test('non-JSON and unknown-code packets are tolerated', () => {
@@ -237,6 +237,6 @@ describe(MODEL_ID + ' (ThinQ1)', () => {
 
         thinq.emit('data', Buffer.from(JSON.stringify({ Operation: '1', OpMode: '9', WindStrength: '2' })))
         assert.equal(ha.devices[DEVICE_ID].properties.mode, 'None')
-        assert.equal(ha.devices[DEVICE_ID].properties.fan_mode, 'very low')
+        assert.equal(ha.devices[DEVICE_ID].properties.fan_mode, 'low')
     })
 })
