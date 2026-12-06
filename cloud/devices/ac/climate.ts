@@ -67,5 +67,17 @@ export function jetComponent(modes?: { cool: boolean; heat: boolean }) {
     return configSwitch('jet', desc, 'mdi:wind-power')
 }
 
+/** The instantaneous power reading (W), as reported by the unit itself. */
+export const powerComponent = () => ({
+    platform: 'sensor',
+    unique_id: '$deviceid-energy_current',
+    state_topic: '$this/energy_current',
+    name: 'Power',
+    device_class: 'power',
+    unit_of_measurement: 'W',
+    state_class: 'measurement',
+    suggested_display_precision: 0,
+})
+
 /* Same desc as in lg_thinq */
 export const airPurifyComponent = () => configSwitch('airclean', 'Air purify', 'mdi:air-purifier')
