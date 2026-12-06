@@ -5,14 +5,24 @@ import { allowExtendedType } from '@/util/casting'
 import { type Metadata } from '../thinq'
 import { Enum } from '@/util/enum'
 import { FAN_MODES, MODES, SWING_H_MODES, SWING_MODES } from './ac/enums'
-import { airPurifyComponent, climateComponent, jetComponent } from './ac/climate'
+import { airPurifyComponent, climateComponent, jetComponent, powerComponent } from './ac/climate'
 import T1Device from './t1_device'
 
 type Status = Record<string, string>
 
+// The whole-unit power is not part of the status push, it has to be asked for (the reply has the same
+// envelope as a status push)
+const POWER_QUERY = { Cmd: 'Config', CmdOpt: 'Get', Value: 'InOutInstantPower', Format: 'B64', Data: '' }
+const POWER_QUERY_INTERVAL = 30_000
+// Not every unit is known to answer. If it never does, stop asking and never expose the entity
+const POWER_QUERY_MAX_UNANSWERED = 3
+
 export default class Device extends T1Device {
     lastStatus: Status | undefined
     private readonly reported = new Set<string>()
+    private powerTimer: ReturnType<typeof setInterval> | undefined
+    private powerQueriesUnanswered = 0
+    private powerExposed = false
 
     constructor(HA: Connection, thinq: Thinq1Device, meta: Metadata) {
         super(HA, thinq, meta)
@@ -48,6 +58,7 @@ export default class Device extends T1Device {
         } catch {
             return
         }
+        if (typeof status?.InOutInstantPower === 'string') return this.onPower(status.InOutInstantPower)
         if (typeof status?.Operation !== 'string') return
         // The first pushes after subscribing have every field zeroed; a setpoint of 0 cannot occur otherwise.
         if (status.TempCfg === '0') return
@@ -62,6 +73,46 @@ export default class Device extends T1Device {
         this.publishProperty('swing_horizontal_mode', this.label(SWING_H_MODES, status.WDirHStep, 'WDirHStep'))
         this.publishProperty('jet', status.Jet === '1' ? 'ON' : 'OFF')
         this.publishProperty('airclean', status.AirClean === '1' ? 'ON' : 'OFF')
+    }
+
+    start() {
+        super.start()
+        clearInterval(this.powerTimer)
+        this.powerTimer = setInterval(() => this.queryPower(), POWER_QUERY_INTERVAL)
+    }
+
+    drop() {
+        clearInterval(this.powerTimer)
+        this.powerTimer = undefined
+        super.drop()
+    }
+
+    private queryPower() {
+        if (!this.powerExposed && this.powerQueriesUnanswered >= POWER_QUERY_MAX_UNANSWERED) {
+            clearInterval(this.powerTimer)
+            this.powerTimer = undefined
+            return
+        }
+        this.powerQueriesUnanswered++
+        this.stream.send({ ...POWER_QUERY })
+    }
+
+    // The reading has an offset of about 50 W: a switched-off unit reads 50 W, while its real idle consumption is
+    // around 4 W. The same correction as for the single-split TLV units is applied, see ac/features/power_meter.ts.
+    // Multi-split units, for which the TLV variant skips it, cannot be told apart here.
+    private onPower(raw: string) {
+        const reading = Number(raw)
+        if (raw.trim() === '' || !Number.isFinite(reading)) return
+        this.powerQueriesUnanswered = 0
+
+        if (!this.powerExposed) {
+            // A unit without the meter may keep answering with 0. Only a positive reading proves that there is one.
+            if (reading <= 0) return
+            this.powerExposed = true
+            const config = this.config!
+            this.setConfig({ ...config, components: { ...config.components, energy_current: powerComponent() } })
+        }
+        this.publishProperty('energy_current', Math.max(5, reading - 60))
     }
 
     private label(table: Enum<string>, raw: string | undefined, field: string) {

@@ -1,8 +1,9 @@
-import { describe, test } from 'node:test'
+import { afterEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import DUT from '@/cloud/devices/RAC_056905_WW_T1'
 import type { Metadata } from '@/cloud/thinq'
 import { MockHAConnection, MockThinq1Device } from '@/tests/helpers/mocks'
+import { enableMockTimers, tickMockTimers } from '@/tests/helpers/timers'
 
 const DEVICE_ID = 'test-id'
 const MODEL_ID = 'RAC_056905_WW'
@@ -78,10 +79,15 @@ const SAMPLE_PLACEHOLDER = b64(
     'eyJPcGVyYXRpb24iOiIwIiwiT3BNb2RlIjoiMCIsIldpbmRTdHJlbmd0aCI6IjAiLCJUZW1wVW5pdCI6Ik5TIiwiVGVtcEN1ciI6IjAiLCJUZW1wQ2ZnIjoiMCIsIkdyb3VwVHlwZSI6IjEiLCJTbGVlcFRpbWUiOiIwIiwiT25UaW1lIjoiMCIsIk9mZlRpbWUiOiIwIiwiUmFjQWRkRnVuYyI6Ik5TIiwiRXh0cmFPcCI6IjAiLCJEaWFnQ29kZSI6IjAwIiwiVGltZUJzT24iOiIwIiwiVGltZUJzT2ZmIjoiMCIsIkFpckNsZWFuIjoiMCIsIkF1dG9EcnkiOiIwIiwiUG93ZXJTYXZlIjoiMCIsIldEaXJWU3RlcCI6IjAiLCJXRGlySFN0ZXAiOiIwIiwiVGVtcExpbWl0TWF4IjoiMCIsIlRlbXBMaW1pdE1pbiI6IjAiLCJEdWN0Wm9uZVR5cGUiOiIwIiwiWm9uZUNvbnRyb2wiOiIwIiwiRFJFRCI6IjAiLCJTZW5zb3JQTTEiOiIwIiwiU2Vuc29yUE0yIjoiMCIsIlNlbnNvclBNMTAiOiIwIiwiQWlyUG9sdXRpb24iOiIwIiwiSHVtaWRpdHlDZmciOiIwIiwiV2F0ZXJUZW1wQ29vbE1pbiI6IjAiLCJXYXRlclRlbXBDb29sTWF4IjoiMCIsIldhdGVyVGVtcEhlYXRNaW4iOiIwIiwiV2F0ZXJUZW1wSGVhdE1heCI6IjAiLCJIb3RXYXRlclRlbXBNaW4iOiIwIiwiSG90V2F0ZXJUZW1wTWF4IjoiMCIsIlNlbnNvckh1bWlkaXR5IjoiMCIsIlRvdGFsQWlyUG9sdXRpb24iOiIwIiwiU2Vuc29yTW9uIjoiMCIsIkNsZWFuRHJ5IjoiMCIsIlByb2R1Y3RTdGF0dXMiOiIwIiwiQWlyTW9uaXRvcmluZyI6IjAiLCJIdW1pZGlmaWNhdGlvbiI6IjAiLCJBaXJGYXN0IjoiMCIsIkFpclJlbW92YWwiOiIwIiwiQWlyVVZEaXNpbmZlY3Rpb24iOiIwIiwiV2F0ZXJ0YW5rTGlnaHQiOiIwIiwiU2lnbmFsTGlnaHRpbmciOiIwIiwiV0RpclVwRG93biI6IjAiLCJXRGlyTGVmdFJpZ2h0IjoiMCIsIldTd2lybCI6IjAiLCJKZXQiOiIwIiwiTG93SGVhdGluZyI6IjAiLCJDaXJjdWxhdGVTdHJlbmd0aCI6IjAiLCJDaXJjdWxhdGVEaXIiOiIwIiwiQW50aUJ1Z3MiOiIwIiwiSWNlVmFsbGV5IjoiMCIsIkh1bXNhdmUiOiIwIiwiV2F0ZXJUZW1wQ3VyIjoiMCIsIkhvdFdhdGVyVGVtcEN1ciI6IjAiLCJIb3RXYXRlclRlbXBDZmciOiIwIiwiSG90V2F0ZXJNb2RlIjoiMCIsIkhvdFdhdGVyIjoiMCIsIkFXSFBUZW1wQ2ZnU3dpdGNoIjoiMCIsIkFpclRlbXBDb29sTWluIjoiMCIsIkFpclRlbXBDb29sTWF4IjoiMCIsIkFpclRlbXBIZWF0TWluIjoiMCIsIkFpclRlbXBIZWF0TWF4IjoiMCIsIldhdGVySW5UZW1wQ3VyIjoiMCIsIkFXSFBXQVRlbXBDb250cm9sU3RhIjoiMCIsIkRpc3BsYXlDb250cm9sIjoiMCIsIlNtYXJ0Q2FyZSI6IjAiLCJUd29TZXRDb29sVGVtcCI6IjAiLCJUd29TZXRIZWF0VGVtcCI6IjAiLCJUd29TZXRDb29sVVNMIjoiMCIsIlR3b1NldENvb2xMU0wiOiIwIiwiVHdvU2V0SGVhdFVTTCI6IjAiLCJUd29TZXRIZWF0TFNMIjoiMCIsIlR3b1NldEFDT1N0YXRlIjoiMCIsIlR3b1NldE1vZGVEZWFkYmFuZCI6IjAiLCJUd29TZXRTdGF0ZSI6IjAifQ==',
 )
 
+// Dropped after every test, so that the power query timer doesn't outlive it
+const devices: DUT[] = []
+const dropDevices = () => devices.splice(0).forEach((dev) => dev.drop())
+
 function makeDevice() {
     const ha = new MockHAConnection()
     const thinq = new MockThinq1Device(DEVICE_ID, META)
     const dev = new DUT(ha.asConnection(), thinq, META)
+    devices.push(dev)
     dev.start()
     ha.on('setProperty', (id: string, prop: string, value: string) => {
         dev.setProperty(prop, value)
@@ -98,6 +104,8 @@ const CONTROL = (key: string, value: string) => ({
 })
 
 describe(MODEL_ID + ' (ThinQ1)', () => {
+    afterEach(dropDevices)
+
     test('start() subscribes to monitoring', () => {
         const { thinq, dev } = makeDevice()
         dev.start()
@@ -238,5 +246,111 @@ describe(MODEL_ID + ' (ThinQ1)', () => {
         thinq.emit('data', Buffer.from(JSON.stringify({ Operation: '1', OpMode: '9', WindStrength: '2' })))
         assert.equal(ha.devices[DEVICE_ID].properties.mode, 'None')
         assert.equal(ha.devices[DEVICE_ID].properties.fan_mode, 'low')
+    })
+})
+
+// Real replies to the power query, captured from QCA4002 / 2.6.7_RTOS_3K units. They arrive in the same
+// envelope as a status push.
+// Heating: Operation=1 OpMode=4 WindStrength=6 TempCur=23.5 TempCfg=26
+const REPLY_POWER_HEATING = b64('eyJJbk91dEluc3RhbnRQb3dlciI6IjExNzUifQ==')
+
+// Switched off: Operation=0 OpMode=0 WindStrength=8 TempCur=18.5 TempCfg=26
+const REPLY_POWER_OFF = b64('eyJJbk91dEluc3RhbnRQb3dlciI6IjUwIn0=')
+
+const POWER_QUERY = { Cmd: 'Config', CmdOpt: 'Get', Value: 'InOutInstantPower', Format: 'B64', Data: '' }
+
+const powerQueries = (thinq: { sent: object[] }) =>
+    thinq.sent.filter((m) => (m as { Cmd?: string }).Cmd === 'Config').length
+
+describe(MODEL_ID + ' (ThinQ1) power meter', () => {
+    afterEach(dropDevices)
+
+    test('asks for the power every 30 s', (t) => {
+        enableMockTimers(t)
+        const { thinq } = makeDevice()
+        thinq.emit('data', SAMPLE_HEAT)
+        thinq.resetRecorder()
+
+        tickMockTimers(t, 29_900)
+        assert.deepEqual(thinq.sent, [])
+        tickMockTimers(t, 100)
+        assert.deepEqual(thinq.sent, [POWER_QUERY])
+
+        thinq.emit('data', REPLY_POWER_HEATING)
+        tickMockTimers(t, 30_000)
+        assert.deepEqual(thinq.sent, [POWER_QUERY, POWER_QUERY])
+    })
+
+    test('stops asking once the device is dropped', (t) => {
+        enableMockTimers(t)
+        const { thinq, dev } = makeDevice()
+        tickMockTimers(t, 30_000)
+        assert.equal(powerQueries(thinq), 1)
+
+        dev.drop()
+        tickMockTimers(t, 90_000)
+        assert.equal(powerQueries(thinq), 1)
+    })
+
+    test('the first reading exposes the Power sensor, published without the 50 W offset', () => {
+        const { ha, thinq } = makeDevice()
+        thinq.emit('data', SAMPLE_HEAT)
+        assert.equal(ha.devices[DEVICE_ID].config!.components.energy_current, undefined, 'nothing before an answer')
+
+        thinq.emit('data', REPLY_POWER_HEATING)
+        const { components } = ha.devices[DEVICE_ID].config!
+        assert.deepEqual(components.energy_current, {
+            platform: 'sensor',
+            unique_id: '$deviceid-energy_current',
+            state_topic: '$this/energy_current',
+            name: 'Power',
+            device_class: 'power',
+            unit_of_measurement: 'W',
+            state_class: 'measurement',
+            suggested_display_precision: 0,
+        })
+        assert.ok(components.climate && components.jet && components.airclean, 'the other entities are kept')
+        assert.equal(ha.devices[DEVICE_ID].properties.energy_current, 1115) // 1175 - 60
+
+        thinq.emit('data', REPLY_POWER_OFF)
+        assert.equal(ha.devices[DEVICE_ID].properties.energy_current, 5, 'an idle unit reads 50 W, the floor applies')
+    })
+
+    test('a reply does not disturb the climate state', () => {
+        const { ha, thinq } = makeDevice()
+        thinq.emit('data', SAMPLE_HEAT)
+        thinq.emit('data', REPLY_POWER_HEATING)
+        const p = ha.devices[DEVICE_ID].properties
+        assert.equal(p.mode, 'heat')
+        assert.equal(p.temperature, 30)
+        assert.equal(p.current_temperature, 19.5)
+    })
+
+    // Not captured from a unit: edge cases of the new logic. Some models are reported to answer with 0 all the time.
+    test('zero and unparsable readings never expose the sensor', () => {
+        const { ha, thinq } = makeDevice()
+        thinq.emit('data', SAMPLE_HEAT)
+        for (const reply of ['0', '', 'n/a'])
+            thinq.emit('data', Buffer.from(JSON.stringify({ InOutInstantPower: reply })))
+        assert.equal(ha.devices[DEVICE_ID].config!.components.energy_current, undefined)
+        assert.equal(ha.devices[DEVICE_ID].properties.energy_current, undefined)
+    })
+
+    test('a unit that never answers is asked three times, then left alone', (t) => {
+        enableMockTimers(t)
+        const { ha, thinq } = makeDevice()
+        tickMockTimers(t, 6 * 30_000)
+        assert.equal(powerQueries(thinq), 3)
+        assert.equal(ha.devices[DEVICE_ID].config!.components.energy_current, undefined)
+        assert.equal(ha.devices[DEVICE_ID].properties.energy_current, undefined)
+    })
+
+    test('a unit that has answered keeps being asked through missed replies', (t) => {
+        enableMockTimers(t)
+        const { thinq } = makeDevice()
+        tickMockTimers(t, 30_000)
+        thinq.emit('data', REPLY_POWER_HEATING)
+        tickMockTimers(t, 5 * 30_000)
+        assert.equal(powerQueries(thinq), 6)
     })
 })
