@@ -1,4 +1,4 @@
-import { describe, test } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import DUT from '@/cloud/devices/RAC_056905_WW_T1'
 import type { Metadata } from '@/cloud/thinq'
@@ -238,5 +238,122 @@ describe(MODEL_ID + ' (ThinQ1)', () => {
         thinq.emit('data', Buffer.from(JSON.stringify({ Operation: '1', OpMode: '9', WindStrength: '2' })))
         assert.equal(ha.devices[DEVICE_ID].properties.mode, 'None')
         assert.equal(ha.devices[DEVICE_ID].properties.fan_mode, 'low')
+    })
+})
+
+// Real replies to the power query, captured from QCA4002 / 2.6.7_RTOS_3K units. They arrive in the same
+// envelope as a status push.
+// Heating: Operation=1 OpMode=4 WindStrength=6 TempCur=23.5 TempCfg=26
+const REPLY_POWER_HEATING = b64('eyJJbk91dEluc3RhbnRQb3dlciI6IjExNzUifQ==')
+
+// Switched off: Operation=0 OpMode=0 WindStrength=8 TempCur=18.5 TempCfg=26
+const REPLY_POWER_OFF = b64('eyJJbk91dEluc3RhbnRQb3dlciI6IjUwIn0=')
+
+const POWER_QUERY = { Cmd: 'Config', CmdOpt: 'Get', Value: 'InOutInstantPower', Format: 'B64', Data: '' }
+
+// The driver spaces its power queries by Date.now()
+function fakeClock(t: TestContext) {
+    let now = 1_000_000
+    t.mock.method(Date, 'now', () => now)
+    return { advance: (ms: number) => void (now += ms) }
+}
+
+const powerQueries = (thinq: { sent: object[] }) =>
+    thinq.sent.filter((m) => (m as { Cmd?: string }).Cmd === 'Config').length
+
+describe(MODEL_ID + ' (ThinQ1) power meter', () => {
+    test('asks for the power once the unit has reported real state, not before', (t) => {
+        fakeClock(t)
+        const { thinq } = makeDevice()
+        thinq.emit('data', SAMPLE_PLACEHOLDER)
+        assert.deepEqual(thinq.sent, [{ Cmd: 'Mon', CmdOpt: 'Start' }])
+
+        thinq.emit('data', SAMPLE_HEAT)
+        assert.deepEqual(thinq.sent, [{ Cmd: 'Mon', CmdOpt: 'Start' }, POWER_QUERY])
+    })
+
+    test('asks at most every 30 s, piggybacking on the status pushes', (t) => {
+        const clock = fakeClock(t)
+        const { thinq } = makeDevice()
+        thinq.emit('data', SAMPLE_HEAT)
+        thinq.resetRecorder()
+
+        clock.advance(29_000)
+        thinq.emit('data', SAMPLE_HEAT)
+        assert.deepEqual(thinq.sent, [])
+
+        clock.advance(1_000)
+        thinq.emit('data', SAMPLE_HEAT)
+        assert.deepEqual(thinq.sent, [POWER_QUERY])
+    })
+
+    test('the first reading exposes the Power sensor, published without the 50 W offset', (t) => {
+        fakeClock(t)
+        const { ha, thinq } = makeDevice()
+        thinq.emit('data', SAMPLE_HEAT)
+        assert.equal(ha.devices[DEVICE_ID].config!.components.energy_current, undefined, 'nothing before an answer')
+
+        thinq.emit('data', REPLY_POWER_HEATING)
+        const { components } = ha.devices[DEVICE_ID].config!
+        assert.deepEqual(components.energy_current, {
+            platform: 'sensor',
+            unique_id: '$deviceid-energy_current',
+            state_topic: '$this/energy_current',
+            name: 'Power',
+            device_class: 'power',
+            unit_of_measurement: 'W',
+            state_class: 'measurement',
+            suggested_display_precision: 0,
+        })
+        assert.ok(components.climate && components.jet && components.airclean, 'the other entities are kept')
+        assert.equal(ha.devices[DEVICE_ID].properties.energy_current, 1115) // 1175 - 60
+
+        thinq.emit('data', REPLY_POWER_OFF)
+        assert.equal(ha.devices[DEVICE_ID].properties.energy_current, 5, 'an idle unit reads 50 W, the floor applies')
+    })
+
+    test('a reply does not disturb the climate state', (t) => {
+        fakeClock(t)
+        const { ha, thinq } = makeDevice()
+        thinq.emit('data', SAMPLE_HEAT)
+        thinq.emit('data', REPLY_POWER_HEATING)
+        const p = ha.devices[DEVICE_ID].properties
+        assert.equal(p.mode, 'heat')
+        assert.equal(p.temperature, 30)
+        assert.equal(p.current_temperature, 19.5)
+    })
+
+    // Not captured from a unit: edge cases of the new logic. Some models are reported to answer with 0 all the time.
+    test('zero and unparsable readings never expose the sensor', (t) => {
+        fakeClock(t)
+        const { ha, thinq } = makeDevice()
+        thinq.emit('data', SAMPLE_HEAT)
+        for (const reply of ['0', '', 'n/a'])
+            thinq.emit('data', Buffer.from(JSON.stringify({ InOutInstantPower: reply })))
+        assert.equal(ha.devices[DEVICE_ID].config!.components.energy_current, undefined)
+        assert.equal(ha.devices[DEVICE_ID].properties.energy_current, undefined)
+    })
+
+    test('a unit that never answers is asked three times, then left alone', (t) => {
+        const clock = fakeClock(t)
+        const { ha, thinq } = makeDevice()
+        for (let i = 0; i < 6; i++) {
+            thinq.emit('data', SAMPLE_HEAT)
+            clock.advance(30_000)
+        }
+        assert.equal(powerQueries(thinq), 3)
+        assert.equal(ha.devices[DEVICE_ID].config!.components.energy_current, undefined)
+        assert.equal(ha.devices[DEVICE_ID].properties.energy_current, undefined)
+    })
+
+    test('every answer resets the count of unanswered queries', (t) => {
+        const clock = fakeClock(t)
+        const { thinq } = makeDevice()
+        for (let i = 0; i < 6; i++) {
+            thinq.emit('data', SAMPLE_HEAT)
+            thinq.emit('data', REPLY_POWER_HEATING)
+            clock.advance(30_000)
+        }
+        assert.equal(powerQueries(thinq), 6)
     })
 })
