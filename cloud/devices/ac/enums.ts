@@ -43,14 +43,17 @@ export const ACTIONS = Enum.of({
     heating: OP_MODES.HEAT,
 })
 
-// Labels follow LG's airState.windStrength names (2 LOW, 3 LOW_MID, 4 MID, 5 MID_HIGH, 6 HIGH). 8 is
-// NATURE in the modelJSON, shown as "Auto" by the ThinQ app.
+// Labels follow LG's airState.windStrength names (2 LOW, 3 LOW_MID, 4 MID, 5 MID_HIGH, 6 HIGH, 7 POWER).
+// 1 is SLOW_LOW, shown as "Super low" by the ThinQ app (for a cassette); 8 is NATURE in the modelJSON,
+// shown as "Auto".
 export const FAN_MODES = Enum.of({
+    'super-low': 1,
     low: 2,
     'low-medium': 3,
     medium: 4,
     'medium-high': 5,
     high: 6,
+    power: 7,
     auto: 8,
 })
 

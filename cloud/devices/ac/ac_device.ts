@@ -37,6 +37,8 @@ export type ACProfile = {
     fallbackCaps?: RawCaps
     /** raw caps values that replace what the unit reports; cite the evidence */
     overrideCaps?: RawCaps
+    /** the sleep timer's maximum, h, where the caps bits do not give the ThinQ app's (see timers.ts) */
+    sleepTimerHours?: number
 }
 
 /**
@@ -45,7 +47,7 @@ export type ACProfile = {
  */
 export const DEFAULT_FALLBACK_CAPS: RawCaps = {
     [T.CAPS_OP_MODES]: bits(MODES, ...MODES.options),
-    [T.CAPS_FAN_MODES]: bits(FAN_MODES, ...FAN_MODES.options),
+    [T.CAPS_FAN_MODES]: bits(FAN_MODES, 'low', 'low-medium', 'medium', 'medium-high', 'high', 'auto'),
     [T.CAPS_TEMP_MIN_COOL]: 18 * 2,
     [T.CAPS_TEMP_MAX_COOL]: 30 * 2,
 }
@@ -63,7 +65,7 @@ export type ACFeature = (dev: ACDevice, config: DeviceDiscovery) => void
 // Absence detection (miscFuncState.absencePowerSaving / absenceDetectionTime, 0x1f0 / 0x1ef) is not
 // exposed: it needs the human detecting (radar) sensor, which units like the H09S1DA (modelJSON
 // support.vision = NON) lack, although they accept and report the values.
-const DEFAULT_FEATURES: ACFeature[] = [
+export const DEFAULT_FEATURES: ACFeature[] = [
     aiMode,
     energySaver,
     swing,

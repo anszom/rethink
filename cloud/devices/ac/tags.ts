@@ -13,6 +13,9 @@ export const HUMIDITY = 0x336 // airState.humidity.current, %
 
 export const SWING_V = 0x321 // airState.wDir.vStep
 export const SWING_H = 0x322 // airState.wDir.hStep
+// swing on/off, on units that keep the vane position apart (CST)
+export const SWING_V_ON = 0x205
+export const SWING_H_ON = 0x206
 export const JET = 0x323 // airState.wMode.jet: 1 cool, 2 heat
 export const AIRCLEAN = 0x20f // airState.wMode.airClean
 // airState.powerSave.basic on most units; the power limit in percent with ACTIVE_ENERGY_CONTROL
@@ -22,6 +25,7 @@ export const AUTODRY_REMAIN = 0x225 // auto dry progress, %
 export const AUTODRY_FAN = 0x1f2 // auto dry fan speed, codes as WIND_STRENGTH
 export const LOW_HEATING = 0x22d // airState.wMode.lowHeating
 export const AI_AIR = 0x23e
+export const COMFORT_COOLING = 0x23f // CST; what it does is unknown
 export const SOFT_AIR = 0x351 // bit SOFT_AIR_BIT
 export const WINDOW_DETECTION = 0x3c9 // bit 0
 export const BEEP = 0x3a0 // bellSound.control: 0 on, 1 muted
