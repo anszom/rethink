@@ -427,7 +427,6 @@ describe(MODEL_ID, () => {
             SETTINGS_SYNC,
             PERIODIC_DATA,
             REMOTE_ECHO,
-            HEARTBEAT,
             START_ACK,
             START_SETTINGS_SYNC,
             COLD_START_SETTINGS_SYNC,
@@ -1236,5 +1235,92 @@ describe(MODEL_ID, () => {
         thinq.emit('data', PAUSED)
         for (const prop of ['power_on', 'nonsense']) dev.setProperty(prop, 'PRESS')
         assert.deepEqual(thinq.outbox, [])
+    })
+
+    // sw 2.10.112 sends the same records as plain 20 EB / 20 EC frames instead of 20 0A envelopes.
+    // These are real frames from that unit in bridge mode, with the LG cloud's decoded state alongside.
+    describe('plain-framed status (sw 2.10.112)', () => {
+        // EB reply at the start of a Deep Wash. Cloud: RUNNING (preState DETECTING), 0:54 of 0:58,
+        // TEMP_COLD, SPIN_MEDIUM, SOILWASH_NORMAL, DOOR_LOCK_ON, addGarment ON, Small Load downloaded.
+        const PLAIN_EB = buf('AA2320EB001B050036003A19000302020000000004040000000300000064000001ADBB')
+        // The EC frame in which the cloud reported addGarment OFF; only that bit changed.
+        const PLAIN_ADD_GARMENT_OFF = buf(
+            'AA4020EC001B050034003A19000302020000000004040000000300000064000003001B050034003A1900030202000000000400000000030000006400000367BB',
+        )
+        // Spinning, cloud remainTimeMinute 11.
+        const PLAIN_SPINNING = buf(
+            'AA4020EC001B07000C003B19000002000000000004000000000600000064000037001B07000B003B1900000200000000000400000000060000006400003712BB',
+        )
+        // End -> off. Cloud: POWEROFF, SOILWASH_NORMAL, TEMP_WARM.
+        const PLAIN_OFF = buf(
+            'AA4020EC001B080001003B19000002000000000000000000020700000064000050001B000001003B1900030204000000000000000002080000006400005031BB',
+        )
+
+        test('EB and EC frames decode with the same record layout', () => {
+            const p = feed([PLAIN_EB])
+            assert.equal(p.power, 'ON')
+            assert.equal(p.status, 'Washing')
+            assert.equal(p.remaining_time, 54)
+            assert.equal(p.course, 'Deep Wash')
+            assert.equal(p.soil, 'Normal')
+            assert.equal(p.spin, 'Medium')
+            assert.equal(p.temp, 'Cold')
+            assert.equal(p.door_lock, 'OFF') // locked
+            assert.equal(p.downloaded_course, 'Small Load')
+            const s = feed([PLAIN_SPINNING])
+            assert.equal(s.status, 'Spinning')
+            assert.equal(s.remaining_time, 11)
+            const o = feed([PLAIN_OFF])
+            assert.equal(o.power, 'OFF')
+            assert.equal(o.temp, 'Warm')
+        })
+
+        test('initial time matches the cloud and stays fixed during the countdown', () => {
+            // cloud: initialTimeHour 0, initialTimeMinute 58
+            const { ha, thinq } = makeDevice()
+            thinq.emit('data', PLAIN_EB)
+            const dev = ha.devices[DEVICE_ID]
+            assert.equal(dev.properties.initial_time, 58)
+            assert.ok(dev.config?.components.initial_time)
+            thinq.emit('data', PLAIN_ADD_GARMENT_OFF) // 0:52 left
+            assert.equal(dev.properties.remaining_time, 52)
+            assert.equal(dev.properties.initial_time, 58)
+            assert.equal(feed([PLAIN_SPINNING]).initial_time, 59) // an earlier 0:59 Deep Wash
+        })
+
+        test('Add Garment follows the cloud and is off when the washer is off', () => {
+            assert.equal(feed([PLAIN_EB]).add_garment, 'ON')
+            assert.equal(feed([PLAIN_ADD_GARMENT_OFF]).add_garment, 'OFF')
+            assert.equal(feed([PLAIN_OFF]).add_garment, 'OFF')
+        })
+    })
+
+    test('0xD8 reports washes since the last Tub Clean', () => {
+        // cloud: TCLCount 57; the envelope-framed unit's "heartbeat" carries the same counter
+        const p = feed([buf('AA0720D839B7BB')])
+        assert.equal(p.tub_clean_count, 57)
+        assert.equal(p.tub_clean_due, 'ON')
+        assert.equal(feed([HEARTBEAT]).tub_clean_count, 45)
+        assert.equal(feed([buf('AA0720D80CE0BB')]).tub_clean_due, 'OFF')
+    })
+
+    test('0x3E reports energy in Wh for the running cycle', () => {
+        // seq 1, 3 and 4 of one cycle, cloud: (11, 11), (10, 47), (15, 62)
+        assert.equal(feed([buf('AA0B203E000B000B017FBB')]).cycle_energy, 11)
+        assert.equal(feed([buf('AA0B203E000A002F031ABB')]).cycle_energy, 47)
+        const p = feed([buf('AA0B203E000F003E0431BB')])
+        assert.equal(p.cycle_energy, 62)
+        assert.equal(p.energy_since_report, 15)
+    })
+
+    test('energy and tub clean frames do not disturb the status', () => {
+        const { ha, thinq } = makeDevice()
+        thinq.emit('data', WASHING)
+        const before = { ...ha.devices[DEVICE_ID].properties }
+        thinq.emit('data', HEARTBEAT)
+        thinq.emit('data', buf('AA0B203E000B000B017FBB'))
+        const after = { ...ha.devices[DEVICE_ID].properties }
+        for (const k of ['tub_clean_count', 'tub_clean_due', 'cycle_energy', 'energy_since_report']) delete after[k]
+        assert.deepEqual(after, before)
     })
 })

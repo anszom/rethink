@@ -45,6 +45,30 @@ const OPTION_EXTRA_RINSE = 0x01
 const OPTION_DEEP_FILL = 0x02
 const OPTION_STAIN_CARE = 0x08
 const OPTION_SOAK = 0x20
+// Add Garment, the window early in a cycle while the lid can still be opened to add clothes. In bridge mode
+// on sw 2.10.112 the LG cloud reported addGarment ADDGARMENT_ON while this bit was set at the start of a Deep
+// Wash, and ADDGARMENT_OFF in the frame that cleared it, with nothing else in the record changing.
+const OPTION_ADD_GARMENT = 0x04
+
+// Short frames seen alongside the status records (bridge mode, sw 2.10.112, decoded by the LG cloud):
+//   20 D8 nn              TCLCount, washes since the last Tub Clean. `20 d8 39` arrived with TCLCount 57,
+//                         and `20 d8 3a` with TCLCount 58 at the end of the next cycle.
+//   20 3E pp pp aa aa ss  energy in Wh, big-endian: pp since the previous report, aa for the running cycle,
+//                         ss a sequence number. Reports came during a cycle as (11, 11, seq 1), (10, 47, seq 3),
+//                         (15, 62, seq 4), and the LG app's hourly usage bar matched aa (61 Wh).
+// Initial time estimate (hours, minutes) at record bytes 5/6, published only for plain-framed firmware. On
+// sw 2.10.112 these bytes matched the LG cloud's initialTimeHour/initialTimeMinute (0:58, also 0:59 on an
+// earlier Deep Wash) and stayed fixed while the countdown ran. The envelope-framed unit reads a constant
+// 04 15 there for a whole 62-minute cycle, so it does not get the sensor. With Soak selected, sw 2.10.112
+// reported 4:43 here while 1:27 remained, which may be a maximum including the soak rather than the
+// estimate; that case has not been checked against the cloud.
+const INITIAL_HOUR_OFFSET = 5
+const INITIAL_MIN_OFFSET = 6
+
+const FRAME_TCL = 0xd8
+const FRAME_ENERGY = 0x3e
+// The LG app starts suggesting a Tub Clean ("more than 30 cycles") past this count.
+const TUB_CLEAN_DUE_AT = 30
 const REMOTE_START_ON = 0x01
 const DEEP_FILL_MAX_ON = 0x08
 
@@ -453,6 +477,50 @@ export default class Device extends AABBDevice {
                         name: 'Reset settings',
                         icon: 'mdi:restore',
                     },
+                    add_garment: {
+                        platform: 'binary_sensor',
+                        unique_id: '$deviceid-add_garment',
+                        state_topic: '$this/add_garment',
+                        name: 'Add Garment',
+                        icon: 'mdi:tshirt-crew-outline',
+                    },
+                    tub_clean_count: {
+                        platform: 'sensor',
+                        unique_id: '$deviceid-tub_clean_count',
+                        state_topic: '$this/tub_clean_count',
+                        name: 'Washes since Tub Clean',
+                        icon: 'mdi:counter',
+                        state_class: 'measurement',
+                        entity_category: 'diagnostic',
+                    },
+                    tub_clean_due: {
+                        platform: 'binary_sensor',
+                        unique_id: '$deviceid-tub_clean_due',
+                        state_topic: '$this/tub_clean_due',
+                        name: 'Tub Clean due',
+                        icon: 'mdi:washing-machine-alert',
+                        device_class: 'problem',
+                    },
+                    cycle_energy: {
+                        platform: 'sensor',
+                        unique_id: '$deviceid-cycle_energy',
+                        state_topic: '$this/cycle_energy',
+                        name: 'Cycle energy',
+                        icon: 'mdi:lightning-bolt-circle',
+                        device_class: 'energy',
+                        unit_of_measurement: 'Wh',
+                        state_class: 'total_increasing',
+                    },
+                    energy_since_report: {
+                        platform: 'sensor',
+                        unique_id: '$deviceid-energy_since_report',
+                        state_topic: '$this/energy_since_report',
+                        name: 'Energy since last report',
+                        icon: 'mdi:lightning-bolt',
+                        device_class: 'energy',
+                        unit_of_measurement: 'Wh',
+                        entity_category: 'diagnostic',
+                    },
                 },
             }),
         )
@@ -629,7 +697,48 @@ export default class Device extends AABBDevice {
 
     processAABB(buf: Buffer) {
         // E2 settings echoes can replay the cycle's starting state after End. Only EB/EC are status.
-        this.processEnvelopedStatus(buf, 0x20, RECORD_LENGTH, this.processStatus)
+        if (buf[0] === 0x20 && buf[1] === FRAME_TCL && buf.length === 3) {
+            this.publishProperty('tub_clean_count', buf[2])
+            this.publishProperty('tub_clean_due', buf[2] >= TUB_CLEAN_DUE_AT ? 'ON' : 'OFF')
+            return
+        }
+        if (buf[0] === 0x20 && buf[1] === FRAME_ENERGY && buf.length === 7) {
+            this.publishProperty('energy_since_report', buf.readUInt16BE(2))
+            this.publishProperty('cycle_energy', buf.readUInt16BE(4))
+            return
+        }
+        // Firmware differs in framing: some units wrap the records in long `20 0A` envelopes, while sw 2.10.112
+        // sends the same 29-byte records as plain `20 EB` / `20 EC` frames.
+        if (this.processEnvelopedStatus(buf, 0x20, RECORD_LENGTH, this.processStatus)) return
+        this.processCommonStatus(buf, 0x20, RECORD_LENGTH, this.processPlainStatus)
+    }
+
+    private hasInitialTime = false
+
+    private processPlainStatus(rec: Buffer) {
+        if (!this.hasInitialTime) {
+            this.hasInitialTime = true
+            const config = this.config!
+            this.setConfig(
+                allowExtendedType({
+                    ...config,
+                    components: {
+                        ...config.components,
+                        initial_time: {
+                            platform: 'sensor',
+                            unique_id: '$deviceid-initial_time',
+                            state_topic: '$this/initial_time',
+                            name: 'Initial time estimate',
+                            icon: 'mdi:timer-sand',
+                            device_class: 'duration',
+                            unit_of_measurement: 'min',
+                        },
+                    },
+                }),
+            )
+        }
+        this.processStatus(rec)
+        this.publishProperty('initial_time', rec[INITIAL_HOUR_OFFSET] * 60 + rec[INITIAL_MIN_OFFSET])
     }
 
     private lastRecord?: Buffer
@@ -698,6 +807,10 @@ export default class Device extends AABBDevice {
         this.publishProperty('extra_rinse', rec[OPTIONS_OFFSET] & OPTION_EXTRA_RINSE ? 'ON' : 'OFF')
         // Isolated by the panel's Soak button: options 01 -> 21, with record byte 26 also 0 -> 1.
         this.publishProperty('soak', rec[OPTIONS_OFFSET] & OPTION_SOAK ? 'ON' : 'OFF')
+        this.publishProperty(
+            'add_garment',
+            rec[PHASE_OFFSET] !== 0 && rec[OPTIONS_OFFSET] & OPTION_ADD_GARMENT ? 'ON' : 'OFF',
+        )
         this.publishProperty('stain_care', rec[OPTIONS_OFFSET] & OPTION_STAIN_CARE ? 'ON' : 'OFF')
         this.publishProperty('deep_fill', rec[OPTIONS_OFFSET] & OPTION_DEEP_FILL ? 'ON' : 'OFF')
         this.publishProperty('deep_fill_max', rec[DEEP_FILL_MAX_OFFSET] & DEEP_FILL_MAX_ON ? 'ON' : 'OFF')
