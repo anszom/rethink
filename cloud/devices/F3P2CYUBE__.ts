@@ -228,6 +228,7 @@ const COURSE = Enum.of({
 // whatever is currently in the Downloaded slot — the RUN half of the specialty flow (download a SmartCourse into
 // the slot, then start it here). A bare config/start on 0xFF runs the slot's current course.
 const START_COURSE_OPTIONS = [
+    'unknown',
     'Normal',
     'Heavy Duty',
     'Towels',
@@ -578,6 +579,13 @@ export default class Device extends AABBDevice {
                         payload_press: '',
                         name: 'Start (as dialed)',
                         icon: 'mdi:play',
+                        availability: [
+                            {
+                                topic: '$this/remote_start',
+                                payload_available: 'ON',
+                                payload_not_available: 'OFF',
+                            },
+                        ],
                         // The bare start verb: runs the cycle currently dialed at the panel, with the panel's settings.
                         // Needs Remote Start armed at the machine (LG's flow: set the cycle, press Remote Start on the
                         // washer, then start remotely). No state in the packet — the machine supplies the cycle.
@@ -617,10 +625,18 @@ export default class Device extends AABBDevice {
                         platform: 'select',
                         unique_id: '$deviceid-start_course',
                         command_topic: '$this/start_course/set',
+                        state_topic: '$this/start_course',
                         options: START_COURSE_OPTIONS,
                         name: 'Start course',
                         icon: 'mdi:play-box-outline',
-                        // Optimistic (no state_topic): picking a course fires the config/start command for that
+                        availability: [
+                            {
+                                topic: '$this/remote_start',
+                                payload_available: 'ON',
+                                payload_not_available: 'OFF',
+                            },
+                        ],
+                        // Picking a course fires the config/start command for that
                         // course at its defaults, folding in the current Delay start value. Requires "Remote Start".
                     },
                     specialty: {
@@ -631,6 +647,13 @@ export default class Device extends AABBDevice {
                         options: SPECIALTY_OPTIONS,
                         name: 'Specialty cycle (download)',
                         icon: 'mdi:download-box-outline',
+                        availability: [
+                            {
+                                topic: '$this/power',
+                                payload_available: 'ON',
+                                payload_not_available: 'OFF',
+                            },
+                        ],
                         // Picking a SmartCourse fires its WMDownload — storing that cycle in the 0xFF slot. It does
                         // NOT start anything: `downloaded_course` then shows it loaded, and start_course ->
                         // 'Downloaded' runs it. Resets to 'unknown' after firing (see setProperty).
@@ -785,14 +808,17 @@ export default class Device extends AABBDevice {
         else if (prop === 'resume')
             this.send(Buffer.from('f0e5000201ff0244000303', 'hex')) // resume-from-pause: a DISTINCT, longer packet than start
         else if (prop === 'power_off') {
-            // WMOff, the app's Power Off. There is no remote power-on: the Wi-Fi module drops until the machine is
-            // powered on at the panel, as on the other washers that expose this.
+            // WMOff, the app's Power Off. There is officially no remote power-on: the app does not provide a power-on button
+            // and insists that the washer must be powered on at the panel, although the device does respond to a power-on packet.
             this.send(Buffer.from('f0e5000201ff010200', 'hex'))
         } else if (prop === 'start_course') {
             // config/start: start the picked course at its defaults, folding in the current delay (course-only, per
             // scope). Like all writes, needs "Remote Start" armed or the appliance beeps and ignores it.
             const course = COURSE.unmap(value)
-            if (course !== undefined) this.send(this.buildConfigStart(course))
+            if (course !== undefined) {
+                this.send(this.buildConfigStart(course))
+                this.publishProperty('start_course', 'unknown')
+            }
         } else if (prop === 'delay') {
             // hours of delay-start for the next start_course. Not sent on its own — it rides in the start blob.
             const h = Math.max(0, Math.min(DELAY_MAX_HOURS, Math.round(Number(value) || 0)))
