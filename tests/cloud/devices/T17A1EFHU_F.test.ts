@@ -1323,4 +1323,27 @@ describe(MODEL_ID, () => {
         for (const k of ['tub_clean_count', 'tub_clean_due', 'cycle_energy', 'energy_since_report']) delete after[k]
         assert.deepEqual(after, before)
     })
+
+    test('Start Tub Clean sends what Start sends with the dial on Tub Clean', () => {
+        // sw 2.10.112, dial turned to Tub Clean at the panel: 1:07, Light soil, High spin, Hot
+        const TUB_CLEAN_DIALLED = buf(
+            'AA4020EC001B010039003900000000000000000000800000000000000064000000001B01010704170C00010305000000000000000000000000006400000075BB',
+        )
+        const viaDial = makeDevice()
+        viaDial.thinq.emit('data', TUB_CLEAN_DIALLED)
+        const p = viaDial.ha.devices[DEVICE_ID].properties
+        assert.equal(p.course, 'Tub Clean')
+        assert.equal(p.remaining_time, 67)
+        viaDial.thinq.outbox = []
+        viaDial.dev.setProperty('start', 'PRESS')
+        const expected = viaDial.thinq.outbox
+
+        // From standby on another course, the dedicated button sends the same command.
+        const viaButton = makeDevice()
+        viaButton.thinq.emit('data', NORMAL)
+        viaButton.thinq.outbox = []
+        viaButton.dev.setProperty('start_tub_clean', 'PRESS')
+        assert.deepEqual(viaButton.thinq.outbox, expected)
+        assert.deepEqual(expected, [buf('AA15F0260C0103050000000000000000000003B8BB')])
+    })
 })

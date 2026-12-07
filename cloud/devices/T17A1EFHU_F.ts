@@ -89,6 +89,11 @@ const CMD_POWER_OFF = [0xf0, 0x24, 0x01, 0x01, 0x00]
 // LG's delayed Start confirms delay hours/minutes at data[9:11]. Full layout:
 // course soil spin temp rinse 00 00 00 soak delayH delayM smartCourse flags options verb
 const CMD_DOWNLOAD = [0xf0, 0x25, 0x03, 0x0f]
+// Tub Clean as the washer itself reports it once the dial is on Tub Clean (sw 2.10.112): course 0C,
+// Light soil, High spin, Hot, no rinse field, no flags or options. Sending this through F0 26 gives the same
+// bytes the Start button produces with the dial on Tub Clean, without depending on what is currently
+// selected. Choosing Tub Clean in "Set course" from another course would carry that course's soil/spin/temp.
+const TUB_CLEAN_PRESET = [0x0c, 0x01, 0x03, 0x05, 0x00]
 
 // State, soil, spin and temperature indexes come from this model's LG modelJSON v0.7.
 // Captures establish the record offsets and verify the codes used in the local command tests.
@@ -477,6 +482,13 @@ export default class Device extends AABBDevice {
                         name: 'Reset settings',
                         icon: 'mdi:restore',
                     },
+                    start_tub_clean: {
+                        platform: 'button',
+                        unique_id: '$deviceid-start_tub_clean',
+                        command_topic: '$this/start_tub_clean/set',
+                        name: 'Start Tub Clean',
+                        icon: 'mdi:washing-machine',
+                    },
                     add_garment: {
                         platform: 'binary_sensor',
                         unique_id: '$deviceid-add_garment',
@@ -599,6 +611,13 @@ export default class Device extends AABBDevice {
                     | 'soak'
             ] = value === 'ON'
             this.publishSettings()
+            return
+        }
+
+        if (prop === 'start_tub_clean') {
+            // course soil spin temp rinse 00 00 00 soak delayH delayM smartCourse flags options verb
+            this.send(Buffer.from([...CMD_START, ...TUB_CLEAN_PRESET, 0, 0, 0, 0, 0, 0, 0, 0, 0, VERB_START]))
+            this.resetSettings()
             return
         }
 
