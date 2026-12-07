@@ -332,7 +332,7 @@ describe(MODEL_ID, () => {
         assert.equal(props.remaining_time, 59)
     })
 
-    // The frames as captured going to the washer (power on/off sent from rethink, pause from the app).
+    // The frames as sent to the washer from rethink, each acked and followed by the expected state.
     test('power on and off', () => {
         const { thinq, dev } = makeDevice()
         thinq.resetRecorder()
@@ -341,17 +341,18 @@ describe(MODEL_ID, () => {
         assert.deepEqual(thinq.outbox.map(hex), ['AA08F02A010098BB', 'AA09F0240101009CBB'])
     })
 
-    test('pause', () => {
+    test('start and pause', () => {
         const { thinq, dev } = makeDevice()
         thinq.resetRecorder()
+        dev.setProperty('start', '')
         dev.setProperty('pause', '')
-        assert.deepEqual(thinq.outbox.map(hex), ['AA09F02404010099BB'])
+        assert.deepEqual(thinq.outbox.map(hex), ['AA09F02405010098BB', 'AA09F02404010099BB'])
     })
 
     test('unknown property sends nothing', () => {
         const { thinq, dev } = makeDevice()
         thinq.resetRecorder()
-        dev.setProperty('start', '')
+        dev.setProperty('resume', '')
         assert.deepEqual(thinq.outbox, [])
     })
 })

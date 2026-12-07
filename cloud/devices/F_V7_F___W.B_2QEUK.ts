@@ -67,6 +67,14 @@ export default class Device extends AABBDevice {
                         name: '',
                         icon: 'mdi:washing-machine',
                     },
+                    start: {
+                        platform: 'button',
+                        unique_id: '$deviceid-start',
+                        command_topic: '$this/start/set',
+                        payload_press: '',
+                        name: 'Start',
+                        icon: 'mdi:play-circle-outline',
+                    },
                     pause: {
                         platform: 'button',
                         unique_id: '$deviceid-pause',
@@ -214,15 +222,17 @@ export default class Device extends AABBDevice {
         this.publishProperty('energy', s.readUInt16BE(30))
     }
 
-    // Power on (F0 2A) and off (F0 24 01) were sent from here, each acked 20 00 2A/24 00 and followed
-    // by Standby/Off. Pause (F0 24 04) is the ThinQ app's own, captured with Remote Start on; the wash
-    // went to Paused. The app starts and resumes with F0 26 plus the panel settings, whose layout is not
-    // worked out yet, so there is no Start button.
+    // Each sent from rethink and acked 20 00 2A/24 00. Power on and off from idle. Start runs whatever
+    // the panel is set to, and only while Remote Start is on; with no course selected the machine goes
+    // straight to End. Pause works on a running wash. Start does not resume a paused one (20 00 24 ff):
+    // the ThinQ app resumes with F0 26 and the panel settings, which worked when replayed for TurboWash
+    // 59, but one capture is not enough to build that packet for every course, so it is left out.
     setProperty(prop: string, mqttValue: string) {
         if (prop === 'power') {
             if (mqttValue === 'ON') this.send(Buffer.from('F02A0100', 'hex'))
             else if (mqttValue === 'OFF') this.send(Buffer.from('F024010100', 'hex'))
         }
         if (prop === 'pause') this.send(Buffer.from('F024040100', 'hex'))
+        if (prop === 'start') this.send(Buffer.from('F024050100', 'hex'))
     }
 }
