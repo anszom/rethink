@@ -43,6 +43,10 @@ import HADevice from './base'
  * here.
  */
 const MODES = new Enum([
+    // The Vietnamese PuriCare 360 HIT has only these two; its panel's "Auto" step is clean
+    // with the main fan on auto (0x1fa = 8), not a mode of its own.
+    ['clean', 9],
+    ['sleep', 10],
     ['clean_booster', 13],
     ['single_clean', 14],
     ['dual_clean', 15],
