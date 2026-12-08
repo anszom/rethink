@@ -258,6 +258,30 @@ describe(MODEL_ID, () => {
         dev.drop()
     })
 
+    // Captured from a Vietnamese PuriCare 360 HIT (modem clip_hna_v2.9.244), which sends its
+    // change notices with the header A7 01 04.
+    const VN_FULL_HEX =
+        '000004000000A70204012A7DC17E4A7E888840CD600008CD200008CCE0000890419001D5600000D5A00E10AB00D800B5CAB600B6487BC1'
+    const VN_FAN_HIGH_HEX = '000004000000A7010401047E86B6461387' // 0x1fa = 6, after an HA command
+    const VN_FAN_AUTO_HEX = '000004000000A7010401047E88B648E948' // 0x1fa = 8, after an HA command
+    const VN_IONIZER_ON_HEX = '000004000000A701040102D801D5D1' // 0x360 = 1, after an HA command
+    const VN_IONIZER_OFF_HEX = '000004000000A701040102D800C5F0' // 0x360 = 0, panel button
+
+    test('change notices with header A7 01 04 update state', () => {
+        const { ha, thinq, dev } = makeDevice()
+        thinq.emit('data', buf(VN_FULL_HEX))
+        thinq.emit('data', buf(VN_FAN_HIGH_HEX))
+        assert.equal(ha.getProperty(DEVICE_ID, 'fan', 'preset_mode_state'), 'high')
+        thinq.emit('data', buf(VN_FAN_AUTO_HEX))
+        assert.equal(ha.getProperty(DEVICE_ID, 'fan', 'preset_mode_state'), 'auto')
+        thinq.emit('data', buf(VN_IONIZER_ON_HEX))
+        assert.equal(ha.getProperty(DEVICE_ID, 'air_sanitization', 'state'), 'ON')
+        thinq.emit('data', buf(VN_IONIZER_OFF_HEX))
+        assert.equal(ha.getProperty(DEVICE_ID, 'air_sanitization', 'state'), 'OFF')
+        assert.equal(thinq.outbox.length, 0, 'decoding sends nothing')
+        dev.drop()
+    })
+
     test('circulation rotation, indicator, and sanitization round trips decode', () => {
         const { ha, thinq, dev } = makeDevice()
         thinq.emit('data', buf(BASE_HEX))

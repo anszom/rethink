@@ -96,6 +96,27 @@ export default class Device extends TLVDevice {
         super.start()
     }
 
+    onData(buf: Buffer) {
+        // Some units send their change notices with byte 7 = 0x01 (header A7 01 04) instead
+        // of 0x02. Both are valid appliance-to-modem frames (see the TLVProtocol wiki page),
+        // but TLVDevice only accepts 0x02, which would drop every change made at the panel
+        // or by a command.
+        if (
+            buf[2] === 0x04 &&
+            buf[3] === 0x00 &&
+            buf[4] === 0x00 &&
+            buf[5] === 0x00 &&
+            (buf[6] === 0x87 || buf[6] === 0xa7) &&
+            buf[7] === 0x01 &&
+            (buf[8] === 0x01 || buf[8] === 0x04) &&
+            buf[10] === buf.length - 13
+        ) {
+            this.processTLV(TLV.parse(buf.subarray(11, buf.length - 2)))
+            return
+        }
+        super.onData(buf)
+    }
+
     isValuesResponse(tlvArray: TLV.TLV[]) {
         return tlvArray.length >= 10 && tlvArray.some(({ t }) => t === TAG_POWER)
     }
