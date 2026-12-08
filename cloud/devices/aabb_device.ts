@@ -4,6 +4,7 @@ import { type Connection } from '../homeassistant'
 import { T2Multiplexer } from '../thinq2/multiplexer'
 import T2Device from './t2_device'
 import { txAck, ClipPayload, fromRxPacket } from '../thinq2/clip'
+import crc16 from '@/util/crc16'
 
 const FRAME_TYPE_ENVELOPE = 0x0a
 const ENVELOPE_SEQ_OFFSET = 5
@@ -11,43 +12,67 @@ const ENVELOPE_INNER_TYPE_OFFSET = 10
 const ENVELOPE_INNER_LEN_OFFSET = 11
 // the envelope header, up to and including the 16-bit inner length; the cloud ignores anything shorter
 const ENVELOPE_MIN_LEN = 13
-// AA FF marks the long framing, whose 16-bit checksum leaves one byte on the end of `inner`
 const LONG_FRAME = 0xff
 
+function shortChecksum(bytes: Buffer) {
+    return (bytes.reduce((sum, byte) => sum + byte, 0) & 0xff) ^ 0x55
+}
+
 export default class AABBDevice extends T2Device {
+    private readonly strictFraming: boolean
+
     constructor(
         HA: Connection,
         thinq: Thinq2Device,
         // Ack every frame as the cloud would. Unacked, some appliances repeat each frame up to ten times and
         // the content sync never completes. Recommended: `true` for all new devices.
         autoAck: boolean,
+        options?: { strictFraming: boolean },
     )
     constructor(
         HA: Connection,
         thinq: Thinq2Device,
         mux: T2Multiplexer, // a custom protocol multiplexer
     )
-    constructor(HA: Connection, thinq: Thinq2Device, autoAckOrMux: boolean | T2Multiplexer) {
-        let mux
-        if (typeof autoAckOrMux === 'boolean') mux = new AABBMultiplexer(thinq, autoAckOrMux)
-        else mux = autoAckOrMux
-
+    constructor(
+        HA: Connection,
+        thinq: Thinq2Device,
+        autoAckOrMux: boolean | T2Multiplexer,
+        options?: { strictFraming: boolean },
+    ) {
+        const strictFraming = options?.strictFraming ?? false
+        const mux =
+            typeof autoAckOrMux === 'boolean' ? new AABBMultiplexer(thinq, autoAckOrMux, strictFraming) : autoAckOrMux
         super(HA, thinq, mux)
+        this.strictFraming = strictFraming
     }
 
-    // AA [length] ...inner [checksum] BB
+    // Short frames carry a one-byte total length. The checksum sums the header and payload
+    // modulo 256, then XORs the result with 0x55.
     static frame(inner: Buffer): Buffer {
         const packet = Buffer.concat([Buffer.from([0xaa, inner.length + 4]), inner, Buffer.from([0x00, 0x00])])
-        const sum = packet.reduce((pv, cv) => pv + cv, 0)
-        packet[packet.length - 2] = (sum & 0xff) ^ 0x55
+        packet[packet.length - 2] = shortChecksum(packet.subarray(0, -2))
         packet[packet.length - 1] = 0xbb
         return packet
     }
 
-    static unframe(buf: Buffer | undefined) {
-        if (buf && buf.length >= 4 && buf[0] == 0xaa && buf[buf.length - 1] == 0xbb) {
-            return buf.subarray(2, buf.length - 2)
+    static unframe(buf: Buffer | undefined, strictFraming = false) {
+        if (!buf || buf.length < 4 || buf[0] !== 0xaa || buf[buf.length - 1] !== 0xbb) return
+        // Opt in once a device's framing is verified. Existing handlers expect permissive
+        // decoding and receive the first CRC byte at the end of extended payloads.
+        if (!strictFraming) return buf.subarray(2, -2)
+
+        if (buf[1] === LONG_FRAME) {
+            // AA FF carries a 16-bit big-endian total length after the class and type.
+            // The big-endian CRC-16/XMODEM covers everything before the CRC and BB.
+            if (buf.length < 9 || buf.readUInt16BE(4) !== buf.length) return
+            if (crc16(buf.subarray(0, -3)) !== buf.readUInt16BE(buf.length - 3)) return
+            return buf.subarray(2, -3)
         }
+
+        if (buf.length < 6 || buf[1] !== buf.length || shortChecksum(buf.subarray(0, -2)) !== buf[buf.length - 2])
+            return
+        return buf.subarray(2, -2)
     }
 
     send(inner: Buffer) {
@@ -55,7 +80,7 @@ export default class AABBDevice extends T2Device {
     }
 
     onData(buf: Buffer) {
-        const inner = AABBDevice.unframe(buf)
+        const inner = AABBDevice.unframe(buf, this.strictFraming)
         if (inner) this.processAABB(inner)
     }
 
@@ -83,13 +108,13 @@ export default class AABBDevice extends T2Device {
 
     // Some appliances wrap the EB/EC records in an envelope instead; same `handler` contract as above.
     processEnvelopedStatus(buf: Buffer, classByte: number, statusLength: number, handler: (status: Buffer) => void) {
-        // XX 0a [len16] [seq16] .. .. .. [EB/EC] [inner len16] [records] (+ the long framing's checksum byte)
+        // XX 0a [len16] [seq16] .. .. .. [EB/EC] [inner len16] [records]
         if (buf.length < ENVELOPE_MIN_LEN || buf[0] !== classByte || buf[1] !== FRAME_TYPE_ENVELOPE) return false
 
         const innerLen = buf.readUInt16BE(ENVELOPE_INNER_LEN_OFFSET)
-        // anything past the records, other than that one checksum byte, means the layout isn't what we think
+        // Only legacy framing can leave a checksum byte after the records.
         const trailing = buf.length - ENVELOPE_MIN_LEN - innerLen
-        if (trailing !== 0 && trailing !== 1) return false
+        if (trailing !== 0 && (this.strictFraming || trailing !== 1)) return false
         const records = buf.subarray(ENVELOPE_MIN_LEN, ENVELOPE_MIN_LEN + innerLen)
 
         const type = buf[ENVELOPE_INNER_TYPE_OFFSET]
@@ -118,28 +143,27 @@ const UNACKED_TYPES = new Set([0x00, 0xc3, 0xeb, 0xec])
 
 // This multiplexer adds automatic ack handling on top of the default implementation.
 export class AABBMultiplexer extends T2Multiplexer {
-    constructor(dev: Thinq2Device, autoAck: boolean) {
+    constructor(dev: Thinq2Device, autoAck: boolean, strictFraming = false) {
         super(dev)
         if (autoAck) {
             dev.on('rawPacket', (packet: ClipPayload) => {
                 const buf = fromRxPacket(packet)
-                const inner = AABBDevice.unframe(buf)
-                if (inner) this.ack(inner, buf![1] === LONG_FRAME)
-                // at this point we could make a private interface so that AABBDevice could feed off the
-                // pre-parsed payload, but the overhead is negligible
+                // Share the decoder's checks so strict mode never ACKs a frame it rejects.
+                const inner = AABBDevice.unframe(buf, strictFraming)
+                if (buf && inner) this.ack(inner, !strictFraming && buf[1] === LONG_FRAME)
             })
         }
     }
 
     // Envelopes (<class> 0a ...) are acked by sequence number, whatever their delivery class; other
     // types by type.
-    private ack(inner: Buffer, longFrame: boolean) {
+    private ack(inner: Buffer, hasTrailingChecksumByte: boolean) {
         const type = inner[1]
         if (UNACKED_TYPES.has(type)) return
         let ackPayload
 
         if (type === FRAME_TYPE_ENVELOPE) {
-            if (inner.length - (longFrame ? 1 : 0) < ENVELOPE_MIN_LEN) return
+            if (inner.length - (hasTrailingChecksumByte ? 1 : 0) < ENVELOPE_MIN_LEN) return
             const seq = inner.subarray(ENVELOPE_SEQ_OFFSET, ENVELOPE_SEQ_OFFSET + 2)
             ackPayload = [...CLOUD_ACK, type, CLOUD_ACK_STATUS, ...seq]
         } else {
