@@ -73,9 +73,8 @@ export default class Device extends TLVDevice {
     constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata) {
         super(HA, thinq)
         this.meta = meta
-        // The field map is fixed for this exact model and the appliance reports
-        // its state unprompted, so nothing needs to be asked for. Writes still
-        // go out normally; this only suppresses polling.
+        // The field map is fixed for this exact model, so capabilities are never
+        // queried (the state itself is asked for in start()).
         if (this.query_caps_timeout != undefined) {
             clearInterval(this.query_caps_timeout)
             this.query_caps_timeout = undefined
@@ -89,12 +88,12 @@ export default class Device extends TLVDevice {
         // Capabilities are not queried; the exact-model field map is fixed.
     }
 
-    query() {
-        // State arrives unprompted, so no values query is sent.
-    }
-
     start() {
-        // No periodic refresh timer.
+        // Unprompted frames are only deltas, which leaves most entities unknown after a
+        // connect and makes writes attach a zero mode. The values query (0x1f5=2) is answered
+        // with a full state frame, so ask once on connect and keep the periodic refresh.
+        this.query()
+        super.start()
     }
 
     isValuesResponse(tlvArray: TLV.TLV[]) {

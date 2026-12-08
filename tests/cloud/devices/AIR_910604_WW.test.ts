@@ -139,12 +139,18 @@ describe(MODEL_ID, () => {
         const thinq = new MockThinq2Device(DEVICE_ID, META)
         const bridge = new Bridge(ha.asConnection())
         bridge.newDevice(thinq)
-        thinq.emit('data', buf(BASE_HEX))
-        assert.ok(ha.devices[DEVICE_ID]?.config)
-        assert.equal(ha.getProperty(DEVICE_ID, 'mode', 'state'), 'single_clean')
-        assert.equal(thinq.outbox.length, 0)
-        assert.equal(thinq.sent.length, 0)
-        thinq.emit('close')
+        try {
+            assert.equal(thinq.outbox.length, 1, 'one values query on connect')
+            assert.deepEqual(sentTlvs(thinq), { 0x1f5: 2 })
+            thinq.emit('data', buf(BASE_HEX))
+            assert.ok(ha.devices[DEVICE_ID]?.config)
+            assert.equal(ha.getProperty(DEVICE_ID, 'mode', 'state'), 'single_clean')
+            assert.equal(thinq.outbox.length, 1)
+            assert.equal(thinq.sent.length, 0)
+        } finally {
+            // drops the device, which also stops its periodic refresh timer
+            thinq.emit('close')
+        }
     })
 
     test('real full frame publishes discovery and initial state', () => {
