@@ -61,6 +61,12 @@ const FAN_SPEEDS = new Enum([
     ['auto', 8],
 ] as [string, number][])
 
+// The main fan's manual speeds form a speed range (HA percentage, HomeKit speed slider);
+// auto is the only preset. As presets, HA's HomeKit bridge turned every speed except auto
+// into a separate switch on the accessory.
+const SPEED_STEPS = [2, 4, 6, 7] // low, medium, high, turbo
+const FAN_AUTO = 8
+
 const TAG_POWER = 0x1f7
 const TAG_MODE = 0x1f9
 const TAG_FAN = 0x1fa
@@ -98,6 +104,14 @@ export default class Device extends TLVDevice {
         // with a full state frame, so ask once on connect and keep the periodic refresh.
         this.query()
         super.start()
+    }
+
+    processKeyValue(k: number, v: number) {
+        super.processKeyValue(k, v)
+        // 0x1fa feeds two HA topics: the speed range (via its field) and the auto preset (here).
+        if (k === TAG_FAN && this.fields_by_id[TAG_FAN]) {
+            this.publishProperty('fan-preset_mode', v === FAN_AUTO ? 'auto' : 'None')
+        }
     }
 
     onData(buf: Buffer) {
@@ -140,7 +154,9 @@ export default class Device extends TLVDevice {
                     unique_id: '$deviceid-fan',
                     name: null,
                     icon: 'mdi:air-purifier',
-                    preset_modes: FAN_SPEEDS.options,
+                    preset_modes: ['auto'],
+                    speed_range_min: 1,
+                    speed_range_max: SPEED_STEPS.length,
                 },
                 mode: {
                     platform: 'select',
@@ -266,15 +282,33 @@ export default class Device extends TLVDevice {
             write_attach: (raw) => (raw ? [TAG_MODE, TAG_FAN] : []),
         })
 
-        // Main fan speed drives the fan entity's preset slot.
+        // Main fan speed: the auto preset and the speed range share 0x1fa. The preset is
+        // registered first so the speed range owns the read path; processKeyValue publishes both.
         this.addField(config, {
             id: TAG_FAN,
             name: 'preset_mode',
             comp: 'fan',
-            read_xform: (raw) => FAN_SPEEDS.map(raw) ?? 'None',
+            read_xform: (raw) => (raw === FAN_AUTO ? 'auto' : 'None'),
             write_xform: (val) => {
+                if (val !== 'auto') return null
                 this.raw_clip_state[TAG_POWER] = 1 // quirk 1
-                return FAN_SPEEDS.unmap(val)
+                return FAN_AUTO
+            },
+            write_attach: [TAG_POWER, TAG_MODE],
+        })
+        this.addField(config, {
+            id: TAG_FAN,
+            name: 'percentage',
+            comp: 'fan',
+            read_xform: (raw) => {
+                const step = SPEED_STEPS.indexOf(raw)
+                return step >= 0 ? step + 1 : 'None'
+            },
+            write_xform: (val) => {
+                const step = Number(val)
+                if (!Number.isInteger(step) || step < 1 || step > SPEED_STEPS.length) return null
+                this.raw_clip_state[TAG_POWER] = 1 // quirk 1
+                return SPEED_STEPS[step - 1]
             },
             write_attach: [TAG_POWER, TAG_MODE],
         })

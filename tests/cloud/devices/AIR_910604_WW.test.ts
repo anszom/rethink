@@ -169,7 +169,7 @@ describe(MODEL_ID, () => {
             'dual_clean',
             'auto',
         ])
-        assert.deepEqual(components.fan.preset_modes, ['low', 'medium', 'high', 'turbo', 'auto'])
+        assert.deepEqual(components.fan.preset_modes, ['auto'])
         assert.deepEqual(components.clean_booster_fan_speed.options, ['low', 'medium', 'high', 'turbo', 'auto'])
         assert.equal(components.humidity, undefined, 'internal humidity is not room humidity')
         // Sensors stay strictly read-only even though the appliance is writable.
@@ -260,7 +260,8 @@ describe(MODEL_ID, () => {
         const { ha, thinq, dev } = makeDevice()
         thinq.emit('data', buf(BASE_HEX))
         thinq.emit('data', buf(MAIN_FAN_LOW_HEX))
-        assert.equal(ha.getProperty(DEVICE_ID, 'fan', 'preset_mode_state'), 'low')
+        assert.equal(ha.getProperty(DEVICE_ID, 'fan', 'percentage_state'), 1)
+        assert.equal(ha.getProperty(DEVICE_ID, 'fan', 'preset_mode_state'), 'None')
         assert.equal(ha.getProperty(DEVICE_ID, 'clean_booster_fan_speed', 'state'), 'auto')
         dev.drop()
     })
@@ -278,9 +279,11 @@ describe(MODEL_ID, () => {
         const { ha, thinq, dev } = makeDevice()
         thinq.emit('data', buf(VN_FULL_HEX))
         thinq.emit('data', buf(VN_FAN_HIGH_HEX))
-        assert.equal(ha.getProperty(DEVICE_ID, 'fan', 'preset_mode_state'), 'high')
+        assert.equal(ha.getProperty(DEVICE_ID, 'fan', 'percentage_state'), 3)
+        assert.equal(ha.getProperty(DEVICE_ID, 'fan', 'preset_mode_state'), 'None')
         thinq.emit('data', buf(VN_FAN_AUTO_HEX))
         assert.equal(ha.getProperty(DEVICE_ID, 'fan', 'preset_mode_state'), 'auto')
+        assert.equal(ha.getProperty(DEVICE_ID, 'fan', 'percentage_state'), 'None')
         thinq.emit('data', buf(VN_IONIZER_ON_HEX))
         assert.equal(ha.getProperty(DEVICE_ID, 'air_sanitization', 'state'), 'ON')
         thinq.emit('data', buf(VN_IONIZER_OFF_HEX))
@@ -304,6 +307,30 @@ describe(MODEL_ID, () => {
         thinq.outbox.length = 0
         dev.setProperty('mode-', 'clean')
         assert.equal(sentTlvs(thinq)[0x1f9], 9)
+        dev.drop()
+    })
+
+    test('main fan speed range 1-4 writes low, medium, high, turbo; the auto preset writes 8', () => {
+        const { thinq, dev } = makeDevice()
+        thinq.emit('data', buf(VN_FULL_HEX))
+        for (const [step, raw] of [
+            ['1', 2],
+            ['2', 4],
+            ['3', 6],
+            ['4', 7],
+        ] as [string, number][]) {
+            thinq.outbox.length = 0
+            dev.setProperty('fan-percentage', step)
+            assert.equal(sentTlvs(thinq)[0x1fa], raw, `step ${step}`)
+        }
+        thinq.outbox.length = 0
+        dev.setProperty('fan-preset_mode', 'auto')
+        assert.equal(sentTlvs(thinq)[0x1fa], 8)
+
+        thinq.outbox.length = 0
+        for (const v of ['0', '5', 'abc', '2.5']) dev.setProperty('fan-percentage', v)
+        dev.setProperty('fan-preset_mode', 'turbo')
+        assert.equal(thinq.outbox.length, 0, 'out-of-range speeds and other presets send nothing')
         dev.drop()
     })
 
@@ -394,7 +421,7 @@ describe(MODEL_ID, () => {
 
         // Main fan speed does the same.
         thinq.resetRecorder()
-        dev.setProperty('fan-preset_mode', 'high')
+        dev.setProperty('fan-percentage', '3')
         got = sentTlvs(thinq)
         assert.equal(got[0x1fa], 6)
         assert.equal(got[0x1f7], 1)
