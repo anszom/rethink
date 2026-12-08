@@ -38,7 +38,7 @@ function recursiveReplace(obj: unknown, replacements: Record<string, string>): u
 
 type ConnectionEvents = {
     discovery: () => void
-    setProperty: (id: string, key: string, value: string) => void
+    setProperty: (id: string, key: string, value: string, retained: boolean) => void
     statusChanged: (status: boolean) => void
 }
 
@@ -106,7 +106,8 @@ export class Connection extends TypedEmitter<ConnectionEvents> {
                 if (pathelements.length >= 3 && pathelements[pathelements.length - 1] === 'set') {
                     const id = pathelements[0]
                     const prop = pathelements.slice(1, -1).join('/')
-                    this.emit('setProperty', id, prop, message.toString('utf-8'))
+                    // Keep the broker's delivery flag so each handler can decide whether a replayed command is safe.
+                    this.emit('setProperty', id, prop, message.toString('utf-8'), packet.retain)
                 }
 
                 // rethink/+/availability

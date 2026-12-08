@@ -172,9 +172,9 @@ class Bridge {
         HA.on('discovery', () => {
             this.haDevices.forEach((ha) => ha.publishConfig())
         })
-        HA.on('setProperty', (id: string, prop: string, value: string) => {
+        HA.on('setProperty', (id: string, prop: string, value: string, retained: boolean) => {
             const ha = this.haDevices.get(id)
-            if (ha) ha.setProperty(prop, value)
+            if (ha) ha.setProperty(prop, value, retained)
         })
     }
 
