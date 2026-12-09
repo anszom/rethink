@@ -6,6 +6,7 @@ import crc16 from '@/util/crc16'
 import * as TLV from '@/util/tlv'
 import type { Metadata } from '@/cloud/thinq'
 import { MockHAConnection, MockThinq2Device, buf } from '@/tests/helpers/mocks'
+import { enableMockTimers, tickMockTimers } from '@/tests/helpers/timers'
 
 const DEVICE_ID = 'test-id'
 const MODEL_ID = 'AIR_910604_WW'
@@ -134,7 +135,8 @@ describe(MODEL_ID, () => {
         dev.drop()
     })
 
-    test('bridge registry selects this handler for the exact model id', () => {
+    test('bridge registry selects this handler for the exact model id', (t) => {
+        enableMockTimers(t)
         const ha = new MockHAConnection()
         const thinq = new MockThinq2Device(DEVICE_ID, META)
         const bridge = new Bridge(ha.asConnection())
@@ -147,8 +149,10 @@ describe(MODEL_ID, () => {
             assert.equal(ha.getProperty(DEVICE_ID, 'mode', 'state'), 'single_clean')
             assert.equal(thinq.outbox.length, 1)
             assert.equal(thinq.sent.length, 0)
+
+            tickMockTimers(t, 16 * 60 * 1000)
+            assert.equal(thinq.outbox.length, 1, 'no periodic refresh query')
         } finally {
-            // drops the device, which also stops its periodic refresh timer
             thinq.emit('close')
         }
     })

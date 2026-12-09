@@ -108,9 +108,9 @@ export default class Device extends TLVDevice {
     start() {
         // Unprompted frames are only deltas, which leaves most entities unknown after a
         // connect and makes writes attach a zero mode. The values query (0x1f5=2) is answered
-        // with a full state frame, so ask once on connect and keep the periodic refresh.
+        // with a full state frame, so ask once on connect. There is no periodic refresh: the
+        // unit reports every change itself, so TLVDevice's refresh timer is not started.
         this.query()
-        super.start()
     }
 
     processKeyValue(k: number, v: number) {
