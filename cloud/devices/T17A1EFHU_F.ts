@@ -172,6 +172,20 @@ function settingOptions(values: Enum<string>) {
 
 // Control Lock is monitored from labelled panel captures.
 
+// Soil, spin and temperature the washer's own panel picks when the dial is turned to a course (sw 2.10.112).
+// "Set course" fills these in so a course chosen from Home Assistant starts like one chosen at the panel:
+// without them, Start carried the previous selection's settings, and from a blank Standby that meant soil,
+// spin and temperature all 0 (Deep Wash then ran as a 0:41 cycle instead of 0:57). Settings chosen
+// explicitly are kept. Courses not listed keep the previous behaviour until their defaults are captured.
+//   Deep Wash: the LG cloud reported SOILWASH_NORMAL, SPIN_MEDIUM, TEMP_WARM when it was dialled.
+//   Heavy Duty and Tub Clean: the status record right after dialling them.
+const COURSE_DEFAULTS: Partial<Record<number, { soil: number; spin: number; temp: number }>> = {
+    0x19: { soil: 0x03, spin: 0x02, temp: 0x04 }, // Deep Wash: Normal, Medium, Warm
+    0x02: { soil: 0x05, spin: 0x03, temp: 0x04 }, // Heavy Duty: Heavy, High, Warm
+    0x0c: { soil: 0x01, spin: 0x03, temp: 0x05 }, // Tub Clean: Light, High, Hot
+}
+const DEFAULTED_SETTINGS = ['soil', 'spin', 'temp'] as const
+
 export default class Device extends AABBDevice {
     constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata) {
         // Unacknowledged envelopes repeat with the same sequence number about every 1.6 seconds.
@@ -573,6 +587,8 @@ export default class Device extends AABBDevice {
                 if (code === undefined || value === 'Not selected') return
                 this.pending[setting] = code
             }
+            this.defaulted.delete(setting)
+            if (setting === 'course') this.applyCourseDefaults()
             this.publishSettings()
             return
         }
@@ -692,6 +708,24 @@ export default class Device extends AABBDevice {
         this.resetSettings()
     }
 
+    // Settings filled in from COURSE_DEFAULTS rather than chosen; a later course choice may replace them.
+    private defaulted = new Set<string>()
+
+    private applyCourseDefaults() {
+        const course = this.pending.course
+        const defaults = course === undefined ? undefined : COURSE_DEFAULTS[course]
+        for (const setting of DEFAULTED_SETTINGS) {
+            if (this.pending[setting] !== undefined && !this.defaulted.has(setting)) continue
+            if (defaults) {
+                this.pending[setting] = defaults[setting]
+                this.defaulted.add(setting)
+            } else if (this.defaulted.has(setting)) {
+                delete this.pending[setting]
+                this.defaulted.delete(setting)
+            }
+        }
+    }
+
     private downloadCourse(name: string) {
         const preset = smartCoursePreset(name)
         const smartCourse = SMART_COURSES.unmap(name)
@@ -749,6 +783,7 @@ export default class Device extends AABBDevice {
 
     private resetSettings() {
         this.pending = {}
+        this.defaulted.clear()
         this.publishSettings()
     }
 

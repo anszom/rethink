@@ -1242,6 +1242,71 @@ describe(MODEL_ID, () => {
         assert.deepEqual(thinq.outbox, [])
     })
 
+    describe('Set course fills in the panel defaults (sw 2.10.112)', () => {
+        // Blank Standby right after power-on: no course, soil, spin or temperature.
+        const BLANK_STANDBY = buf(
+            'AA4020EC001B000001003319000302040000000000000000020800000064000037001B0100390039000000000000000000008000000000000000640000002BBB',
+        )
+
+        test('Deep Wash from a blank Standby starts with Normal / Medium / Warm', () => {
+            // Without defaults this sent soil, spin and temperature 0 and the washer ran a 0:41 cycle.
+            const { thinq, dev } = makeDevice()
+            thinq.emit('data', BLANK_STANDBY)
+            dev.setProperty('set_course', 'Deep Wash')
+            thinq.outbox = []
+            dev.setProperty('start', 'PRESS')
+            assert.equal(thinq.outbox.length, 1)
+            const cmd = thinq.outbox[0]
+            // AA len F0 26 course soil spin temp ...
+            assert.deepEqual([...cmd.subarray(4, 8)], [0x19, 0x03, 0x02, 0x04])
+        })
+
+        test('the defaults show in the setting selectors and can be overridden', () => {
+            const { ha, thinq, dev } = makeDevice()
+            thinq.emit('data', BLANK_STANDBY)
+            dev.setProperty('set_course', 'Heavy Duty')
+            const p = ha.devices[DEVICE_ID].properties
+            assert.deepEqual([p.set_soil, p.set_spin, p.set_temp], ['Heavy', 'High', 'Warm'])
+            dev.setProperty('set_temp', 'Cold')
+            dev.setProperty('set_course', 'Deep Wash') // replaces defaults, keeps the explicit Cold
+            assert.deepEqual([p.set_soil, p.set_spin, p.set_temp], ['Normal', 'Medium', 'Cold'])
+        })
+
+        test('a course without captured defaults leaves the settings to the washer', () => {
+            const { ha, thinq, dev } = makeDevice()
+            thinq.emit('data', BLANK_STANDBY)
+            const p = ha.devices[DEVICE_ID].properties
+            const washer = [p.set_soil, p.set_spin, p.set_temp]
+            dev.setProperty('set_course', 'Deep Wash')
+            dev.setProperty('set_course', 'Normal') // the Deep Wash defaults are withdrawn again
+            assert.deepEqual([p.set_soil, p.set_spin, p.set_temp], washer)
+        })
+    })
+
+    test('Heavy Duty dialled: 04 35 = 1:37, the estimate the panel displays', () => {
+        // The panel showed 1:37; the time-left field (01 25 = 1:37, plain hours and minutes) agrees.
+        const DIALLED = buf(
+            'AA4020EC001B010039003900000000000000000000800000000000000064000000001B01012504350200050304000000000000000000000000006400000000BB',
+        )
+        const p = feed([DIALLED])
+        assert.deepEqual([p.course, p.initial_time, p.remaining_time], ['Heavy Duty', 97, 97])
+    })
+
+    test('a long Heavy Duty cycle: the initial time follows the revised estimate', () => {
+        // sw 2.10.112, no cloud alongside: after load sensing 04 2D = 1:29 with 1:29 left, and when the washer
+        // added time mid-wash 04 30 = 1:32 with 1:32 left.
+        const DETECTED = buf(
+            'AA4020EC001B030125043502000503040000000004000000000100000064000001001B05011D042D020005030400000000040400000003000000640000018DBB',
+        )
+        const REVISED = buf(
+            'AA4020EC001B050118042D02000503040000000004040000000300000064000001001B05012004300200050304000000000404000000030000006400000184BB',
+        )
+        const d = feed([DETECTED])
+        assert.deepEqual([d.status, d.course, d.remaining_time, d.initial_time], ['Washing', 'Heavy Duty', 89, 89])
+        const r = feed([REVISED])
+        assert.deepEqual([r.remaining_time, r.initial_time], [92, 92])
+    })
+
     // sw 2.10.112 sends the same records as plain 20 EB / 20 EC frames instead of 20 0A envelopes.
     // These are real frames from that unit in bridge mode, with the LG cloud's decoded state alongside.
     describe('plain-framed status (sw 2.10.112)', () => {
