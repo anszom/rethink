@@ -29,6 +29,7 @@ the second one is the model it is sold as.
 
 | ThinQ model     | Appliance                                                    | Support                                                                                     |
 | --------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| 2REF11EBIAX_4   | LF30S8210S, 4-Door French Door Refrigerator                  | Supported: read-only setpoints, Full-Convert Drawer, door, Ice Plus, panel lock, Cubed Ice  |
 | 2REF11EIDA\_\_4 | LF28H8330S, Standard-Depth 4-Door French Door Refrigerator   | 🫤 preliminary support                                                                      |
 | 2REF11EIDG\_\_4 | LRFXC2606S / LRFXS3106S, 3-Door French Door Refrigerator     | 👍 setpoints, Ice Plus, Sabbath, Smart Learner, filters, water use                          |
 | 2RES1VE61NFA2   | GSJV70PZTE, Side by Side Refrigerator                        | 🫤 preliminary support                                                                      |

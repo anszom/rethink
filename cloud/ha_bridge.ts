@@ -9,6 +9,7 @@ import RAC_056905_WW from './devices/RAC_056905_WW'
 import RAC_056905_WW_T1 from './devices/RAC_056905_WW_T1'
 import WIN_056905_WW from './devices/WIN_056905_WW'
 import Dev_2REF11EIDA__4 from './devices/2REF11EIDA__4'
+import Dev_2REF11EBIAX_4 from './devices/2REF11EBIAX_4'
 import Dev_2REF11EIDG__4 from './devices/2REF11EIDG__4'
 import Dev_2REF11EBIVPC4 from './devices/2REF11EBIVPC4'
 import Dev_2REFTBDII4P_U from './devices/2REFTBDII4P_U'
@@ -88,6 +89,7 @@ const t2deviceTypes: Record<string, T2Factory> = {
     H11,
     D30,
     '2REF11EIDA__4': Dev_2REF11EIDA__4,
+    '2REF11EBIAX_4': Dev_2REF11EBIAX_4,
     '2REF11EIDG__4': Dev_2REF11EIDG__4,
     '2REF11EBIVPC4': Dev_2REF11EBIVPC4,
     '2REFTBDII4P_U': Dev_2REFTBDII4P_U,
