@@ -446,13 +446,18 @@ describe(MODEL_ID, () => {
         }
     })
 
-    test('the fixed 04 15 field is not published as an initial time', () => {
-        // it read 04 15 through this whole 62-minute cycle
+    test('the envelope-framed unit decodes as 1:18 while detecting, then a fixed 1:05', () => {
+        // 04 22: N = 274 = 1 * 256 + 18 while Detecting (1:12 left); after load sensing the estimate settles at
+        // 04 15: N = 261 = 1 * 256 + 5 (1:02 left) and stays there for the rest of the 62-minute cycle
         const { ha, thinq } = makeDevice()
-        for (const f of [DEEP_WASH_STARTED, WASHING, RINSING, SPINNING, END]) thinq.emit('data', f)
-        const dev = ha.devices[DEVICE_ID]
-        assert.equal(dev.properties.initial_time, undefined)
-        assert.equal(dev.config?.components.initial_time, undefined)
+        const dev = () => ha.devices[DEVICE_ID]
+        thinq.emit('data', DEEP_WASH_STARTED)
+        assert.equal(dev().properties.initial_time, 78)
+        for (const f of [WASHING, RINSING, SPINNING, END]) {
+            thinq.emit('data', f)
+            assert.equal(dev().properties.initial_time, 65)
+        }
+        assert.ok(dev().config?.components.initial_time)
     })
 
     test('start reproduces the command that physically started Heavy Duty', () => {
@@ -1273,6 +1278,23 @@ describe(MODEL_ID, () => {
             const o = feed([PLAIN_OFF])
             assert.equal(o.power, 'OFF')
             assert.equal(o.temp, 'Warm')
+        })
+
+        test('initial time uses the hours * 256 + minutes encoding', () => {
+            // Soak selected: 04 2B -> 1:27, the remaining time shown at that moment
+            const SOAK = buf(
+                'AA4020EC001B010039003901000102040000000040000000000064000064000000001B01011B042B0100010204000000004020000000006400006401000079BB',
+            )
+            const soak = feed([SOAK])
+            assert.equal(soak.initial_time, 87)
+            assert.equal(soak.remaining_time, 87)
+            // Tub Clean dialled: 04 17 -> 1:07, the remaining time shown at that moment
+            const TUB_CLEAN = buf(
+                'AA4020EC001B010039003900000000000000000000800000000000000064000000001B01010704170C00010305000000000000000000000000006400000075BB',
+            )
+            const tub = feed([TUB_CLEAN])
+            assert.equal(tub.initial_time, 67)
+            assert.equal(tub.remaining_time, 67)
         })
 
         test('initial time matches the cloud and stays fixed during the countdown', () => {
