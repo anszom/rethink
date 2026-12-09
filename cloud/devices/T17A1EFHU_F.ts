@@ -19,6 +19,12 @@ const RECORD_LENGTH = 29
 const STATUS_REQUEST = 'F0ED1121010000001800'
 const PHASE_OFFSET = 2
 const PHASE_PAUSED = 0x02
+const PHASE_DELAYED = 0x09
+// The phase before the current one; while Paused it tells a paused Delay Wash from a paused cycle.
+const PRE_PHASE_OFFSET = 21
+// The LG app resumes a paused Delay Wash with FF FF in the delay fields: the washer keeps counting down
+// what was left. Sending the record's delay instead would ask for a new delay of that length.
+const DELAY_KEEP = 0xff
 const TIME_HOUR_OFFSET = 3
 const TIME_MIN_OFFSET = 4
 const COURSE_OFFSET = 7
@@ -724,6 +730,13 @@ export default class Device extends AABBDevice {
         const { count: rinse, extra: extraRinse } = this.rinseSettings(rec)
         options = extraRinse ? options | OPTION_EXTRA_RINSE : options & ~OPTION_EXTRA_RINSE
         const maxFill = this.pending.deep_fill_max ?? !!(rec[DEEP_FILL_MAX_OFFSET] & DEEP_FILL_MAX_ON)
+        const resumingDelay = rec[PHASE_OFFSET] === PHASE_PAUSED && rec[PRE_PHASE_OFFSET] === PHASE_DELAYED
+        const delay =
+            this.pending.delay_wash !== undefined
+                ? [this.pending.delay_wash, 0]
+                : resumingDelay
+                  ? [DELAY_KEEP, DELAY_KEEP]
+                  : [rec[DELAY_HOUR_OFFSET], rec[DELAY_MIN_OFFSET]]
 
         this.send(
             Buffer.from([
@@ -737,8 +750,7 @@ export default class Device extends AABBDevice {
                 0,
                 0,
                 soak ? 1 : 0,
-                this.pending.delay_wash ?? rec[DELAY_HOUR_OFFSET],
-                this.pending.delay_wash === undefined ? rec[DELAY_MIN_OFFSET] : 0,
+                ...delay,
                 this.pending.course === undefined ? rec[SMART_COURSE_OFFSET] : 0,
                 flags,
                 options,

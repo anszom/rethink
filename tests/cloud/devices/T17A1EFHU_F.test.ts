@@ -1339,6 +1339,56 @@ describe(MODEL_ID, () => {
         })
     })
 
+    describe('Delay Wash from the LG app (sw 2.10.112)', () => {
+        // Bridged capture: Normal selected at the panel, Remote Start on, then from the LG app a 2-hour Delay
+        // Wash, Pause, and Resume. The cloud reported RESERVED, then PAUSE (preState RESERVED), then RESERVED.
+        const STANDBY = buf(
+            'AA4020EC001B010039003901000102040000000040000100000064000064000000001B0100390039010001020400000000440001000000640000640000006DBB',
+        )
+        const DELAYED = buf(
+            'AA4020EC001B010039003901000102040000000044000100000064000064000000001B090039003901000303040000020044000100000100000064000000B3BB',
+        )
+        const PAUSED = buf(
+            'AA4020EC001B090039003901000303040000020044000100000100000064000000001B020039003901000303040000020044000100000900000064000000C4BB',
+        )
+        const RESUMED = buf(
+            'AA4020EC001B020039003901000303040000020044000100000900000064000000001B090039003901000303040000020044000100000200000064000000C7BB',
+        )
+
+        test('a delayed Normal start matches the LG app', () => {
+            const { thinq, dev } = makeDevice()
+            thinq.emit('data', STANDBY)
+            dev.setProperty('set_course', 'Normal')
+            dev.setProperty('set_delay_wash', '2')
+            thinq.outbox = []
+            dev.setProperty('start', 'PRESS')
+            assert.equal(thinq.outbox[0].toString('hex').toUpperCase(), 'AA15F02601030304000000000002000040000370BB')
+        })
+
+        test('the delay shows, and resuming a paused delay keeps the countdown (FF FF) like the LG app', () => {
+            const { ha, thinq, dev } = makeDevice()
+            thinq.emit('data', DELAYED)
+            const p = ha.devices[DEVICE_ID].properties
+            assert.equal(p.status, 'Delayed')
+            thinq.emit('data', PAUSED)
+            assert.equal(p.status, 'Paused')
+            thinq.outbox = []
+            dev.setProperty('start', 'PRESS')
+            assert.equal(thinq.outbox[0].toString('hex').toUpperCase(), 'AA15F026010303040000000000FFFF004000014ABB')
+            thinq.emit('data', RESUMED)
+            assert.equal(p.status, 'Delayed')
+        })
+
+        test('a new delay chosen while paused is sent instead', () => {
+            const { thinq, dev } = makeDevice()
+            thinq.emit('data', PAUSED)
+            dev.setProperty('set_delay_wash', '3')
+            thinq.outbox = []
+            dev.setProperty('start', 'PRESS')
+            assert.deepEqual([...thinq.outbox[0].subarray(13, 15)], [0x03, 0x00])
+        })
+    })
+
     test('Heavy Duty dialled: 04 35 = 1:37, the estimate the panel displays', () => {
         // The panel showed 1:37; the time-left field (01 25 = 1:37, plain hours and minutes) agrees.
         const DIALLED = buf(
