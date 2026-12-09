@@ -1272,14 +1272,70 @@ describe(MODEL_ID, () => {
             assert.deepEqual([p.set_soil, p.set_spin, p.set_temp], ['Normal', 'Medium', 'Cold'])
         })
 
-        test('a course without captured defaults leaves the settings to the washer', () => {
+        test('every course has the defaults from the modelJSON', () => {
+            const expected: Record<string, [string, string, string, string]> = {
+                Normal: ['Normal', 'High', 'Warm', 'ON'],
+                'Heavy Duty': ['Heavy', 'High', 'Warm', 'OFF'],
+                Delicates: ['Light', 'Low', 'Tap Cold', 'OFF'],
+                Waterproof: ['Light', 'Low', 'Warm', 'OFF'],
+                'Speed Wash': ['Light', 'High', 'Warm', 'ON'],
+                Bedding: ['Normal', 'Low', 'Warm', 'OFF'],
+                'Tub Clean': ['Light', 'High', 'Hot', 'OFF'],
+                'Rinse+Spin': ['Use washer setting', 'High', 'Tap Cold', 'OFF'],
+                'Spin Only': ['Use washer setting', 'High', 'Use washer setting', 'OFF'],
+                'Deep Wash': ['Normal', 'Medium', 'Warm', 'OFF'],
+                'Pre Wash+Normal': ['Normal', 'High', 'Warm', 'ON'],
+            }
+            for (const [course, settings] of Object.entries(expected)) {
+                const { ha, thinq, dev } = makeDevice()
+                thinq.emit('data', BLANK_STANDBY)
+                dev.setProperty('set_course', course)
+                const p = ha.devices[DEVICE_ID].properties
+                assert.deepEqual([p.set_soil, p.set_spin, p.set_temp, p.set_turbo_wash], settings, course)
+            }
+        })
+
+        test('Normal starts with Turbo Wash on', () => {
+            const { thinq, dev } = makeDevice()
+            thinq.emit('data', BLANK_STANDBY)
+            dev.setProperty('set_course', 'Normal')
+            thinq.outbox = []
+            dev.setProperty('start', 'PRESS')
+            const cmd = thinq.outbox[0]
+            // AA len F0 26 course soil spin temp rinse 0 0 0 soak delayH delayM smart flags options verb
+            assert.deepEqual([...cmd.subarray(4, 8)], [0x01, 0x03, 0x03, 0x04])
+            assert.equal(cmd[16] & 0x40, 0x40) // Turbo Wash
+        })
+
+        test('a new course clears the options the washer still had selected', () => {
+            // Panel selection: Normal with Turbo Wash and Soak (flags 40, options 20).
+            const SOAK_SELECTED = buf(
+                'AA4020EC001B010039003901000102040000000040000000000064000064000000001B01011B042B0100010204000000004020000000006400006401000079BB',
+            )
+            const { thinq, dev } = makeDevice()
+            thinq.emit('data', SOAK_SELECTED)
+            dev.setProperty('set_course', 'Bedding')
+            thinq.outbox = []
+            dev.setProperty('start', 'PRESS')
+            const cmd = thinq.outbox[0]
+            assert.deepEqual([...cmd.subarray(4, 8)], [0x08, 0x03, 0x01, 0x04])
+            assert.equal(cmd[12], 0) // Soak data byte
+            assert.equal(cmd[16] & 0x40, 0) // Turbo Wash off
+            assert.equal(cmd[17] & 0x20, 0) // Soak off
+        })
+
+        test('options chosen after the course are kept', () => {
             const { ha, thinq, dev } = makeDevice()
             thinq.emit('data', BLANK_STANDBY)
+            dev.setProperty('set_course', 'Normal')
+            dev.setProperty('set_turbo_wash', 'OFF')
+            dev.setProperty('set_soak', 'ON')
+            dev.setProperty('set_course', 'Speed Wash') // its own defaults would turn Turbo Wash on
             const p = ha.devices[DEVICE_ID].properties
-            const washer = [p.set_soil, p.set_spin, p.set_temp]
-            dev.setProperty('set_course', 'Deep Wash')
-            dev.setProperty('set_course', 'Normal') // the Deep Wash defaults are withdrawn again
-            assert.deepEqual([p.set_soil, p.set_spin, p.set_temp], washer)
+            assert.deepEqual([p.set_turbo_wash, p.set_soak], ['OFF', 'ON'])
+            dev.setProperty('set_cold_wash', 'ON')
+            dev.setProperty('set_course', 'Heavy Duty') // Cold Wash picked Cold; Heavy Duty keeps it
+            assert.deepEqual([p.set_temp, p.set_cold_wash], ['Cold', 'ON'])
         })
     })
 

@@ -172,19 +172,56 @@ function settingOptions(values: Enum<string>) {
 
 // Control Lock is monitored from labelled panel captures.
 
-// Soil, spin and temperature the washer's own panel picks when the dial is turned to a course (sw 2.10.112).
-// "Set course" fills these in so a course chosen from Home Assistant starts like one chosen at the panel:
-// without them, Start carried the previous selection's settings, and from a blank Standby that meant soil,
-// spin and temperature all 0 (Deep Wash then ran as a 0:41 cycle instead of 0:57). Settings chosen
-// explicitly are kept. Courses not listed keep the previous behaviour until their defaults are captured.
-//   Deep Wash: the LG cloud reported SOILWASH_NORMAL, SPIN_MEDIUM, TEMP_WARM when it was dialled.
-//   Heavy Duty and Tub Clean: the status record right after dialling them.
-const COURSE_DEFAULTS: Partial<Record<number, { soil: number; spin: number; temp: number }>> = {
-    0x19: { soil: 0x03, spin: 0x02, temp: 0x04 }, // Deep Wash: Normal, Medium, Warm
-    0x02: { soil: 0x05, spin: 0x03, temp: 0x04 }, // Heavy Duty: Heavy, High, Warm
-    0x0c: { soil: 0x01, spin: 0x03, temp: 0x05 }, // Tub Clean: Light, High, Hot
+// What the washer's own panel selects when the dial is turned to a course. "Set course" fills these in so
+// a course chosen from Home Assistant starts like one chosen at the panel: without them, Start carried the
+// previous selection's settings, and from a blank Standby that meant soil, spin and temperature all 0 (Deep
+// Wash then ran as a 0:41 cycle instead of 0:57). Settings chosen explicitly are kept.
+// Source: the "default" of each course's functions in the LG modelJSON for T17A1EFHU_F (v0.7). Deep Wash,
+// Heavy Duty and Tub Clean match what this unit (sw 2.10.112) reported after dialling them. The modelJSON
+// leaves every other option off by default (Cold Wash, Water Plus, Deep Fill Max, Stain Care, Soak), so a
+// new course clears options left over from the previous selection, as turning the dial does. The rinse
+// count is not touched: the record keeps the base course's rinse field even without Extra Rinse.
+const DEFAULTED_SETTINGS = [
+    'soil',
+    'spin',
+    'temp',
+    'turbo_wash',
+    'cold_wash',
+    'stain_care',
+    'deep_fill',
+    'deep_fill_max',
+    'soak',
+] as const
+type DefaultedSetting = (typeof DEFAULTED_SETTINGS)[number]
+type CourseDefaults = Pick<Required<PendingSettings>, DefaultedSetting>
+
+function courseDefaults(soil: string, spin: string, temp: string, turboWash: boolean): CourseDefaults {
+    return {
+        soil: SOIL.unmap(soil)!,
+        spin: SPIN.unmap(spin)!,
+        temp: TEMP.unmap(temp)!,
+        turbo_wash: turboWash,
+        cold_wash: false,
+        stain_care: false,
+        deep_fill: false,
+        deep_fill_max: false,
+        soak: false,
+    }
 }
-const DEFAULTED_SETTINGS = ['soil', 'spin', 'temp'] as const
+
+const COURSE_DEFAULTS: Partial<Record<number, CourseDefaults>> = {
+    [COURSE.unmap('Normal')!]: courseDefaults('Normal', 'High', 'Warm', true),
+    [COURSE.unmap('Heavy Duty')!]: courseDefaults('Heavy', 'High', 'Warm', false),
+    [COURSE.unmap('Delicates')!]: courseDefaults('Light', 'Low', 'Tap Cold', false),
+    [COURSE.unmap('Waterproof')!]: courseDefaults('Light', 'Low', 'Warm', false),
+    [COURSE.unmap('Speed Wash')!]: courseDefaults('Light', 'High', 'Warm', true),
+    [COURSE.unmap('Bedding')!]: courseDefaults('Normal', 'Low', 'Warm', false),
+    [COURSE.unmap('Tub Clean')!]: courseDefaults('Light', 'High', 'Hot', false),
+    [COURSE.unmap('Rinse+Spin')!]: courseDefaults('Not selected', 'High', 'Tap Cold', false),
+    [COURSE.unmap('Spin Only')!]: courseDefaults('Not selected', 'High', 'Not selected', false),
+    [COURSE.unmap('Deep Wash')!]: courseDefaults('Normal', 'Medium', 'Warm', false),
+    [COURSE.unmap('Pre Wash+Normal')!]: courseDefaults('Normal', 'High', 'Warm', true),
+}
 
 export default class Device extends AABBDevice {
     constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata) {
@@ -624,6 +661,8 @@ export default class Device extends AABBDevice {
                 // Match the panel selection and LG's captured Start: Cold, with Turbo Wash off.
                 this.pending.temp = TEMP.unmap('Cold')
                 this.pending.turbo_wash = false
+                this.defaulted.delete('temp')
+                this.defaulted.delete('turbo_wash')
             }
             if (prop === 'set_extra_rinse' && (value === 'OFF' || this.pending.rinse_count === 0)) {
                 delete this.pending.rinse_count
@@ -638,6 +677,7 @@ export default class Device extends AABBDevice {
                     | 'deep_fill_max'
                     | 'soak'
             ] = value === 'ON'
+            this.defaulted.delete(prop.slice(4))
             this.publishSettings()
             return
         }
@@ -717,7 +757,7 @@ export default class Device extends AABBDevice {
         for (const setting of DEFAULTED_SETTINGS) {
             if (this.pending[setting] !== undefined && !this.defaulted.has(setting)) continue
             if (defaults) {
-                this.pending[setting] = defaults[setting]
+                Object.assign(this.pending, { [setting]: defaults[setting] })
                 this.defaulted.add(setting)
             } else if (this.defaulted.has(setting)) {
                 delete this.pending[setting]
