@@ -129,13 +129,17 @@ QwIDAQAB
                             },
                         }),
                     )
-                if (json.cmd === 'getDeviceInfo')
+                if (json.cmd === 'getDeviceInfo') {
+                    const otp = '0123456789abcdef0123456789abcdef0123456789abcdef'
                     socket.write(
                         JSON.stringify({
                             type: 'request',
                             cmd: 'setCertInfo',
                             data: {
-                                otp: '0123456789abcdef0123456789abcdef0123456789abcdef',
+                                otp:
+                                    Array.isArray(json.data.arrayData) && json.data.arrayData.length === 2
+                                        ? [otp, 'fedcba9876543210fedcba9876543210fedcba9876543210']
+                                        : otp,
                                 svccode: 'SVC202',
                                 // OP is the default. On some firmwares this value affects the target hostname in
                                 // the initial HTTPS request, so let's not mess with it without a good reason.
@@ -145,6 +149,7 @@ QwIDAQAB
                             },
                         }),
                     )
+                }
                 if (json.cmd === 'setCertInfo') {
                     const b64ssid = Buffer.from(wifiname, 'utf-8').toString('base64')
                     const b64password = Buffer.from(wifipass, 'utf-8').toString('base64')
