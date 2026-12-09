@@ -161,14 +161,7 @@ describe(MODEL_ID, () => {
         assert.ok(device, 'HA configuration published')
         const components = device.config!.components as Record<string, Record<string, unknown>>
 
-        assert.deepEqual(components.mode.options, [
-            'clean',
-            'sleep',
-            'clean_booster',
-            'single_clean',
-            'dual_clean',
-            'auto',
-        ])
+        assert.deepEqual(components.mode.options, ['clean_booster', 'single_clean', 'dual_clean', 'auto'])
         assert.deepEqual(components.fan.preset_modes, ['auto'])
         assert.deepEqual(components.clean_booster_fan_speed.options, ['low', 'medium', 'high', 'turbo', 'auto'])
         assert.equal(components.humidity, undefined, 'internal humidity is not room humidity')
@@ -298,6 +291,8 @@ describe(MODEL_ID, () => {
     test('Vietnamese unit modes: 9 is clean, 10 is sleep', () => {
         const { ha, thinq, dev } = makeDevice()
         thinq.emit('data', buf(VN_FULL_HEX))
+        const components = ha.devices[DEVICE_ID]!.config!.components as Record<string, Record<string, unknown>>
+        assert.deepEqual(components.mode.options, ['clean', 'sleep'], 'only this unit offers its own modes')
         assert.equal(ha.getProperty(DEVICE_ID, 'mode', 'state'), 'sleep')
         thinq.emit('data', buf(VN_MODE_CLEAN_HEX))
         assert.equal(ha.getProperty(DEVICE_ID, 'mode', 'state'), 'clean')
@@ -307,6 +302,23 @@ describe(MODEL_ID, () => {
         thinq.outbox.length = 0
         dev.setProperty('mode-', 'clean')
         assert.equal(sentTlvs(thinq)[0x1f9], 9)
+
+        thinq.outbox.length = 0
+        dev.setProperty('mode-', 'single_clean')
+        assert.equal(thinq.outbox.length, 0, 'modes of the other units send nothing')
+        dev.drop()
+    })
+
+    test('other units never offer or send the clean and sleep modes', () => {
+        const { ha, thinq, dev } = makeDevice()
+        thinq.emit('data', buf(BASE_HEX))
+        const components = ha.devices[DEVICE_ID]!.config!.components as Record<string, Record<string, unknown>>
+        assert.deepEqual(components.mode.options, ['clean_booster', 'single_clean', 'dual_clean', 'auto'])
+
+        thinq.outbox.length = 0
+        dev.setProperty('mode-', 'clean')
+        dev.setProperty('mode-', 'sleep')
+        assert.equal(thinq.outbox.length, 0)
         dev.drop()
     })
 

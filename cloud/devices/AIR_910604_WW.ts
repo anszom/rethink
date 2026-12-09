@@ -21,6 +21,7 @@ import HADevice from './base'
  *
  *   0x1f7  power                 0/1
  *   0x1f9  operating mode        13 clean booster, 14 single, 15 dual, 16 auto
+ *                                (PuriCare 360 HIT: 9 clean, 10 sleep, see MODES_HIT)
  *   0x1fa  main fan speed        2 low, 4 medium, 6 high, 7 turbo, 8 auto
  *   0x326  clean booster fan     same levels
  *   0x327  circulation rotation  0/1
@@ -43,14 +44,19 @@ import HADevice from './base'
  * here.
  */
 const MODES = new Enum([
-    // The Vietnamese PuriCare 360 HIT has only these two; its panel's "Auto" step is clean
-    // with the main fan on auto (0x1fa = 8), not a mode of its own.
-    ['clean', 9],
-    ['sleep', 10],
     ['clean_booster', 13],
     ['single_clean', 14],
     ['dual_clean', 15],
     ['auto', 16],
+] as [string, number][])
+
+// The Vietnamese PuriCare 360 HIT shares the model id but has only these two; its panel's
+// "Auto" step is clean with the main fan on auto (0x1fa = 8), not a mode of its own.
+// A unit switches to this set the first time it reports one of these codes, so the other
+// units never offer modes they do not have.
+const MODES_HIT = new Enum([
+    ['clean', 9],
+    ['sleep', 10],
 ] as [string, number][])
 
 const FAN_SPEEDS = new Enum([
@@ -79,6 +85,7 @@ const TAG_SLEEP_TIMER = 0x21a
 export default class Device extends TLVDevice {
     meta: Metadata
     configDone = false
+    modes = MODES
 
     constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata) {
         super(HA, thinq)
@@ -107,6 +114,11 @@ export default class Device extends TLVDevice {
     }
 
     processKeyValue(k: number, v: number) {
+        if (k === TAG_MODE && this.modes !== MODES_HIT && MODES_HIT.map(v) !== undefined) {
+            this.modes = MODES_HIT
+            // Republish discovery so the mode select offers this unit's modes.
+            if (this.configDone) this.initConfig()
+        }
         super.processKeyValue(k, v)
         // 0x1fa feeds two HA topics: the speed range (via its field) and the auto preset (here).
         if (k === TAG_FAN && this.fields_by_id[TAG_FAN]) {
@@ -163,7 +175,7 @@ export default class Device extends TLVDevice {
                     unique_id: '$deviceid-mode',
                     name: 'Mode',
                     icon: 'mdi:tune-variant',
-                    options: MODES.options,
+                    options: this.modes.options,
                 },
                 clean_booster_fan_speed: {
                     platform: 'select',
@@ -319,10 +331,12 @@ export default class Device extends TLVDevice {
             id: TAG_MODE,
             name: '',
             comp: 'mode',
-            read_xform: (raw) => MODES.map(raw) ?? 'None',
+            read_xform: (raw) => this.modes.map(raw) ?? 'None',
             write_xform: (val) => {
+                const raw = this.modes.unmap(val)
+                if (raw === undefined) return null
                 this.raw_clip_state[TAG_POWER] = 1 // quirk 1
-                return MODES.unmap(val)
+                return raw
             },
             write_attach: [TAG_POWER, TAG_FAN],
         })
