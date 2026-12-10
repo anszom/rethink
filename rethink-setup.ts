@@ -1,21 +1,70 @@
 import * as tls from 'node:tls'
 import { constants as cryptoConstants } from 'node:crypto'
+import { parseArgs } from 'node:util'
 import * as whisen from './util/whisen'
 import jsonSplitter from './util/json_splitter'
 import * as mtosp from './util/mtosp'
 
-if (process.argv.length != 5) {
-    console.warn(
-        `Usage:
-	tsx rethink-setup.ts hostname wifi_ssid wifi_password
+const usage = `Usage:
+	tsx rethink-setup.ts [--security <mode>] [--cipher <cipher>] hostname wifi_ssid wifi_password
 
 	hostname is usually 192.168.120.254, or 192.168.1.1 for appliances whose SoftAP hands out 192.168.1.x addresses
-`,
-    )
-    process.exit()
+	--security  ThinQ2 Wi-Fi mode: WPA2_PSK (default), WPA3_SAE, WPA_PSK, OPEN, or WEP
+	--cipher    ThinQ2 cipher: AES (default for WPA2_PSK and WPA3_SAE), TKIP, TKIP_AES, NONE, or WEP
+	With either option, only the ThinQ2 protocol is used. For OPEN, pass an empty password.
+`
+
+function parseSetupArgs(args: string[]) {
+    try {
+        return parseArgs({
+            // The original three-argument command accepted SSIDs and passwords starting with a dash.
+            args: args.length === 3 && !args[0].startsWith('-') ? ['--', ...args] : args,
+            allowPositionals: true,
+            options: {
+                help: { type: 'boolean', short: 'h' },
+                security: { type: 'string' },
+                cipher: { type: 'string' },
+            },
+        })
+    } catch (err) {
+        console.error(err instanceof Error ? err.message : err)
+        console.error(usage)
+        process.exit(1)
+    }
 }
 
-const [host, wifiname, wifipass] = process.argv.slice(2)
+const { values, positionals } = parseSetupArgs(process.argv.slice(2))
+if (values.help || process.argv.length === 2) {
+    console.log(usage)
+    process.exit()
+}
+if (positionals.length !== 3) {
+    console.error(usage)
+    process.exit(1)
+}
+
+const [host, wifiname, wifipass] = positionals
+const thinQ2Only = values.security !== undefined || values.cipher !== undefined
+
+// The first cipher for each security mode is used when --cipher is omitted.
+const ciphersBySecurity = new Map([
+    ['WPA2_PSK', ['AES', 'TKIP', 'TKIP_AES']],
+    ['WPA3_SAE', ['AES']],
+    ['WPA_PSK', ['TKIP_AES', 'AES', 'TKIP']],
+    ['OPEN', ['NONE']],
+    ['WEP', ['WEP']],
+])
+const security = values.security ?? 'WPA2_PSK'
+const allowedCiphers = ciphersBySecurity.get(security)
+if (!allowedCiphers) {
+    console.error(`Unsupported --security. Use one of: ${[...ciphersBySecurity.keys()].join(', ')}`)
+    process.exit(1)
+}
+const cipher = values.cipher ?? allowedCiphers[0]
+if (!allowedCiphers.includes(cipher)) {
+    console.error(`Unsupported --cipher for ${security}. Use one of: ${allowedCiphers.join(', ')}`)
+    process.exit(1)
+}
 
 async function request(xml: string) {
     const socket = await new Promise<tls.TLSSocket>((resolve, reject) => {
@@ -157,8 +206,8 @@ QwIDAQAB
                                 format: 'B64',
                                 ssid: b64ssid,
                                 password: b64password,
-                                security: 'WPA2_PSK',
-                                cipher: 'AES',
+                                security,
+                                cipher,
                                 constantConnect: 'Y',
                             },
                         }),
@@ -260,7 +309,8 @@ async function thinqSetup() {
 
 ;(async () => {
     // Whisen appliances only listen on port 9000 and ThinQ1/ThinQ2 ones only on 5500, so both can be tried at once
-    await Promise.any([whisenSetup(), thinqSetup()]).catch((err) => {
+    const setup = thinQ2Only ? thinq2Setup() : Promise.any([whisenSetup(), thinqSetup()])
+    await setup.catch((err) => {
         console.log('Setup failed', err)
         process.exitCode = 1
     })
