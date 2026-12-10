@@ -4,18 +4,74 @@ import * as whisen from './util/whisen'
 import jsonSplitter from './util/json_splitter'
 import * as mtosp from './util/mtosp'
 
-if (process.argv.length != 5) {
-    console.warn(
-        `Usage:
-	tsx rethink-setup.ts hostname wifi_ssid wifi_password
+const usage = `Usage:
+	tsx rethink-setup.ts [--security <mode>] [--cipher <cipher>] hostname wifi_ssid [wifi_password]
 
 	hostname is usually 192.168.120.254, or 192.168.1.1 for appliances whose SoftAP hands out 192.168.1.x addresses
-`,
-    )
-    process.exit()
+	--security  ThinQ2 Wi-Fi mode: WPA2_PSK (default), WPA3_SAE, WPA_PSK, OPEN, or WEP
+	--cipher    ThinQ2 cipher: AES (default for WPA2_PSK and WPA3_SAE), TKIP, TKIP_AES, NONE, or WEP
+	Options must come before hostname. With either option, only the ThinQ2 protocol is used.
+	An omitted wifi_password means an empty one, which is only accepted for an open network.
+`
+
+function usageError(message?: string): never {
+    if (message) console.error(message)
+    console.error(usage)
+    process.exit(1)
 }
 
-const [host, wifiname, wifipass] = process.argv.slice(2)
+// Options are only recognised before the hostname, so the SSID and password may start with a dash.
+function parseSetupArgs(args: string[]) {
+    const values: { security?: string; cipher?: string } = {}
+    let i = 0
+    for (; i < args.length && args[i].startsWith('-'); i++) {
+        const arg = args[i]
+        if (arg === '-h' || arg === '--help') {
+            console.log(usage)
+            process.exit()
+        }
+        const match = /^--(security|cipher)(?:=(.*))?$/.exec(arg)
+        if (!match) usageError(`Unknown option: ${arg}`)
+        const value = match[2] ?? args[++i]
+        if (value === undefined) usageError(`Missing value for --${match[1]}`)
+        values[match[1] as 'security' | 'cipher'] = value
+    }
+    return { values, positionals: args.slice(i) }
+}
+
+if (process.argv.length === 2) {
+    console.log(usage)
+    process.exit()
+}
+const { values, positionals } = parseSetupArgs(process.argv.slice(2))
+if (positionals.length !== 2 && positionals.length !== 3) usageError()
+
+const [host, wifiname, wifipass = ''] = positionals
+const thinQ2Only = values.security !== undefined || values.cipher !== undefined
+
+// The first cipher for each security mode is used when --cipher is omitted.
+const ciphersBySecurity = new Map([
+    ['WPA2_PSK', ['AES', 'TKIP', 'TKIP_AES']],
+    ['WPA3_SAE', ['AES']],
+    ['WPA_PSK', ['TKIP_AES', 'AES', 'TKIP']],
+    ['OPEN', ['NONE']],
+    ['WEP', ['WEP']],
+])
+const security = values.security ?? 'WPA2_PSK'
+const allowedCiphers = ciphersBySecurity.get(security)
+if (!allowedCiphers) {
+    console.error(`Unsupported --security. Use one of: ${[...ciphersBySecurity.keys()].join(', ')}`)
+    process.exit(1)
+}
+const cipher = values.cipher ?? allowedCiphers[0]
+if (!allowedCiphers.includes(cipher)) {
+    console.error(`Unsupported --cipher for ${security}. Use one of: ${allowedCiphers.join(', ')}`)
+    process.exit(1)
+}
+// Without --security an empty password stays allowed: it is how ThinQ1 and Whisen appliances are set up on an open network.
+if (values.security !== undefined && security !== 'OPEN' && wifipass === '') {
+    usageError(`--security ${security} needs a password`)
+}
 
 async function request(xml: string) {
     const socket = await new Promise<tls.TLSSocket>((resolve, reject) => {
@@ -162,8 +218,8 @@ QwIDAQAB
                                 format: 'B64',
                                 ssid: b64ssid,
                                 password: b64password,
-                                security: 'WPA2_PSK',
-                                cipher: 'AES',
+                                security,
+                                cipher,
                                 constantConnect: 'Y',
                             },
                         }),
@@ -265,7 +321,8 @@ async function thinqSetup() {
 
 ;(async () => {
     // Whisen appliances only listen on port 9000 and ThinQ1/ThinQ2 ones only on 5500, so both can be tried at once
-    await Promise.any([whisenSetup(), thinqSetup()]).catch((err) => {
+    const setup = thinQ2Only ? thinq2Setup() : Promise.any([whisenSetup(), thinqSetup()])
+    await setup.catch((err) => {
         console.log('Setup failed', err)
         process.exitCode = 1
     })
