@@ -106,6 +106,11 @@ QwIDAQAB
             )
         })
 
+        // Some modules stop answering partway (seen: no reply to setCertInfo on a split WashTower), which
+        // would otherwise leave the setup hanging forever.
+        socket.setTimeout(30000)
+        socket.on('timeout', () => socket.destroy(new Error('ThinQ2 setup timed out waiting for a reply')))
+
         function onMessage(json: any) {
             console.log(json)
 
