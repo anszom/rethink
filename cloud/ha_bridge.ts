@@ -15,6 +15,7 @@ import Dev_2REF11EIDG__4 from './devices/2REF11EIDG__4'
 import Dev_2REF11EBIVPC4 from './devices/2REF11EBIVPC4'
 import Dev_2REFTBDII4P_U from './devices/2REFTBDII4P_U'
 import Dev_2REF11EII__M2 from './devices/2REF11EII__M2'
+import Dev_2REF12EII_P_2 from './devices/2REF12EII_P_2'
 import Dev_2RES1VE61NFA2 from './devices/2RES1VE61NFA2'
 import Dev_2RES1VE61PFA2 from './devices/2RES1VE61PFA2'
 import Dev_2REB1GLVB1__2 from './devices/2REB1GLVB1__2'
@@ -96,6 +97,7 @@ const t2deviceTypes: Record<string, T2Factory> = {
     '2REF11EBIVPC4': Dev_2REF11EBIVPC4,
     '2REFTBDII4P_U': Dev_2REFTBDII4P_U,
     '2REF11EII__M2': Dev_2REF11EII__M2,
+    '2REF12EII_P_2': Dev_2REF12EII_P_2, // LG GF-L570PL (AU) / GML844PZKZ (EU) French door refrigerator
     '2RES1VE61NFA2': Dev_2RES1VE61NFA2,
     '2RES1VE61PFA2': Dev_2RES1VE61PFA2,
     '2REB1GLVB1__2': Dev_2REB1GLVB1__2,
