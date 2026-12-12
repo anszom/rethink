@@ -121,6 +121,8 @@ export const MFILTER_200 = 0x200
 
 // other caps bits
 export const WMODE_AI_AIR = 0x30000 // cool | heat
+// AC_AI_PLUS_CONVERTIBLE: AI_AIR's tag, offered by the ThinQ app together with the energy limits
+export const WMODE_AI_PLUS_CONVERTIBLE = 0x4000
 export const AIR_POLUTION_SENSOR_HUMID = 0x20 // SENSOR_HUMID_SUPPORT
 export const COMMON_FUNC_GOODSLEEP = 0x8
 export const RAC_MODE_EXT_ACTIVE_ENERGY_CONTROL = 0x400

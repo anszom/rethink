@@ -25,6 +25,7 @@ const QUERY_RESPONSE_HEX =
 // Writes, each one accepted by the unit
 const WRITE_VIRAAT_ON_HEX = '0101040000006502010102C8C4A40A' // 0x323=4: 18 °C, fan 6, vertical swing on
 const WRITE_VIRAAT_OFF_HEX = '0101040000006502010102C8C0E48E' // 0x323=0
+const WRITE_AIPLUS_ON_HEX = '01010400000065020101028F812830' // 0x23e=1: 24 °C, both swings and the energy limit off
 
 /** A device notification carrying the given TLVs (the CRC is not checked by the device class). */
 function notify(...tlv: [number, number][]) {
@@ -57,11 +58,15 @@ const sentTLVs = (thinq: MockThinq2Device) =>
     thinq.outbox.map((b) => TLV.parse(b.subarray(11, b.length - 2)).map(({ t, v }) => [t, v]))
 
 describe('RAC_056905_WW US-Q19MWZE (fw 0x885631)', () => {
-    test('Jet and Viraat are one select', (t) => {
+    test('Jet and Viraat are one select, AI Plus is a choice of the energy limit', (t) => {
         const { components, dev } = buildReadyDevice(t)
 
         assert.equal(components.jet.platform, 'select')
         assert.deepEqual(components.jet.options, ['off', 'jet', 'viraat'])
+        assert.equal(components.energylimit.platform, 'select')
+        assert.equal(components.energylimit.name, 'AI Plus convertible')
+        assert.deepEqual(components.energylimit.options, ['off', 'ai plus', '80%', '60%', '40%'])
+        assert.equal(components.aiair, undefined)
 
         dev.drop()
     })
@@ -117,6 +122,62 @@ describe('RAC_056905_WW US-Q19MWZE (fw 0x885631)', () => {
         thinq.resetRecorder()
         thinq.emit('data', notify([0x1f7, 1]))
         assert.deepEqual(jetWrites(), [])
+
+        dev.drop()
+    })
+
+    test('AI Plus and the limits each write their own tag, while cooling', (t) => {
+        const { thinq, dev, set } = buildReadyDevice(t)
+
+        set('energylimit', 'ai plus') // off
+        assert.deepEqual(sent(thinq), [])
+
+        thinq.emit('data', notify([0x1f7, 1], [0x1f9, 0]))
+        thinq.resetRecorder()
+        set('energylimit', 'ai plus')
+        assert.deepEqual(sent(thinq), [WRITE_AIPLUS_ON_HEX])
+
+        // as the ThinQ app: a limit from AI Plus writes only the limit, off writes only AI Plus
+        thinq.emit('data', notify([0x23e, 1]))
+        thinq.resetRecorder()
+        set('energylimit', '80%')
+        assert.deepEqual(sentTLVs(thinq), [[[0x20d, 80]]])
+        thinq.emit('data', notify([0x23e, 1], [0x20d, 0]))
+        thinq.resetRecorder()
+        set('energylimit', 'off')
+        assert.deepEqual(sentTLVs(thinq), [[[0x23e, 0]]])
+
+        thinq.emit('data', notify([0x23e, 0], [0x20d, 80]))
+        thinq.resetRecorder()
+        set('energylimit', 'off')
+        assert.deepEqual(sentTLVs(thinq), [[[0x20d, 0]]])
+
+        dev.drop()
+    })
+
+    test('AI Plus reads over the limit, in any order of the tags', (t) => {
+        const { thinq, dev, get } = buildReadyDevice(t)
+
+        thinq.emit('data', notify([0x1f7, 1], [0x1f9, 0], [0x20d, 80]))
+        assert.equal(get('energylimit'), '80%')
+        thinq.emit('data', notify([0x20d, 0], [0x23e, 1]))
+        assert.equal(get('energylimit'), 'ai plus')
+        thinq.emit('data', notify([0x23e, 0], [0x20d, 60]))
+        assert.equal(get('energylimit'), '60%')
+        thinq.emit('data', notify([0x20d, 60], [0x23e, 0]))
+        assert.equal(get('energylimit'), '60%')
+
+        dev.drop()
+    })
+
+    test('AI Plus is not re-sent at power-up', (t) => {
+        const { thinq, dev } = buildReadyDevice(t)
+
+        thinq.emit('data', notify([0x1f7, 1], [0x1f9, 0], [0x23e, 1]))
+        thinq.emit('data', notify([0x1f7, 0]))
+        thinq.resetRecorder()
+        thinq.emit('data', notify([0x1f7, 1]))
+        assert.ok(!sentTLVs(thinq).some((tlvs) => tlvs.some(([t]) => t === 0x23e || t === 0x20d)))
 
         dev.drop()
     })
