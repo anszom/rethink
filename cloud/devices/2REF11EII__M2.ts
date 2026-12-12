@@ -1,6 +1,6 @@
 import HADevice from './base'
 import { Device as Thinq2Device } from '../thinq2/device'
-import { DeviceDiscovery, type Connection } from '../homeassistant'
+import { DeviceDiscovery, type ComponentInfo, type Connection } from '../homeassistant'
 import { type Metadata } from '../thinq'
 import { allowExtendedType } from '@/util/casting'
 import AABBDevice from './aabb_device'
@@ -34,7 +34,7 @@ import { Enum } from '@/util/enum'
 // * 1072: Unknown.
 
 const STATUS_LEN = 9
-const SETTING_LEN = 41
+export const SETTING_LEN = 41
 
 // Express mode (called "ice plus" on this model)
 const EXPRESS_ON = 2
@@ -63,7 +63,7 @@ const SMART_GRID_OPTIONS = Enum.of({
 const DOOR_COMPARTMENTS: Record<number, string> = { 1: 'fridge_door', 2: 'freezer_door' }
 
 // Per model.json, a custom map is used.
-const FRIDGE_F = new Map([
+export const FRIDGE_F = new Map([
     [1, 46],
     [2, 45],
     [3, 44],
@@ -79,7 +79,7 @@ const FRIDGE_F = new Map([
     [13, 34],
     [14, 33],
 ])
-const FREEZER_F = new Map([
+export const FREEZER_F = new Map([
     [1, 8],
     [2, 6],
     [3, 5],
@@ -140,108 +140,113 @@ export default class Device extends AABBDevice {
         this.send(Buffer.from('F0ED1211010000010400', 'hex'))
     }
 
-    private tables(unit: TemperatureUnit) {
+    protected tables(unit: TemperatureUnit) {
         return unit === 'F' ? { fridge: FRIDGE_F, freezer: FREEZER_F } : { fridge: FRIDGE_C, freezer: FREEZER_C }
+    }
+
+    // The fresh air filter modes HA can select. Replace is reported separately, as a problem.
+    protected freshAirModes(): Enum<string> {
+        return FRESH_AIR_MODES
     }
 
     setTemperatureUnit(unit: TemperatureUnit) {
         if (this.temperatureUnit === unit) return
 
         this.temperatureUnit = unit
+        this.setConfig({ ...this.deviceConfig, components: this.components(unit) })
+    }
+
+    // The entities offered to HA, which depend on the temperature unit.
+    protected components(unit: TemperatureUnit): Record<string, ComponentInfo> {
         const { fridge, freezer } = this.tables(unit)
-        this.setConfig(
-            allowExtendedType({
-                ...this.deviceConfig,
-                components: {
-                    fridge_setpoint: {
-                        platform: 'number',
-                        device_class: 'temperature',
-                        unique_id: '$deviceid-fridge_setpoint',
-                        state_topic: '$this/fridge_setpoint',
-                        command_topic: '$this/fridge_setpoint/set',
-                        name: 'Fridge temperature',
-                        ...range(fridge, unit),
-                    },
-                    freezer_setpoint: {
-                        platform: 'number',
-                        device_class: 'temperature',
-                        unique_id: '$deviceid-freezer_setpoint',
-                        state_topic: '$this/freezer_setpoint',
-                        command_topic: '$this/freezer_setpoint/set',
-                        name: 'Freezer temperature',
-                        ...range(freezer, unit),
-                    },
-                    express_freeze: {
-                        platform: 'switch',
-                        icon: 'mdi:snowflake',
-                        unique_id: '$deviceid-express_freeze',
-                        state_topic: '$this/express_freeze',
-                        command_topic: '$this/express_freeze/set',
-                        name: 'Ice Plus',
-                    },
-                    fresh_air_filter: {
-                        platform: 'select',
-                        icon: 'mdi:air-filter',
-                        unique_id: '$deviceid-fresh_air_filter',
-                        state_topic: '$this/fresh_air_filter',
-                        command_topic: '$this/fresh_air_filter/set',
-                        name: 'Fresh air filter mode',
-                        options: FRESH_AIR_MODES.options,
-                    },
-                    water_filter: {
-                        platform: 'binary_sensor',
-                        device_class: 'problem',
-                        entity_category: 'diagnostic',
-                        icon: 'mdi:water-opacity',
-                        unique_id: '$deviceid-water_filter',
-                        state_topic: '$this/water_filter',
-                        name: 'Water filter health',
-                    },
-                    water_filter_months: {
-                        platform: 'sensor',
-                        entity_category: 'diagnostic',
-                        unique_id: '$deviceid-water_filter_months',
-                        state_topic: '$this/water_filter_months',
-                        name: 'Water filter months',
-                        icon: 'mdi:calendar-clock',
-                        unit_of_measurement: 'months',
-                        suggested_display_precision: 0,
-                    },
-                    fresh_air_filter_replace: {
-                        platform: 'binary_sensor',
-                        device_class: 'problem',
-                        entity_category: 'diagnostic',
-                        icon: 'mdi:air-filter',
-                        unique_id: '$deviceid-fresh_air_filter_replace',
-                        state_topic: '$this/fresh_air_filter_replace',
-                        name: 'Fresh air filter health',
-                    },
-                    smart_grid: {
-                        platform: 'select',
-                        icon: 'mdi:transmission-tower',
-                        unique_id: '$deviceid-smart_grid',
-                        state_topic: '$this/smart_grid',
-                        command_topic: '$this/smart_grid/set',
-                        name: 'Smart Grid',
-                        options: SMART_GRID_OPTIONS.options,
-                    },
-                    fridge_door: {
-                        platform: 'binary_sensor',
-                        device_class: 'door',
-                        unique_id: '$deviceid-fridge_door',
-                        state_topic: '$this/fridge_door',
-                        name: 'Fridge door',
-                    },
-                    freezer_door: {
-                        platform: 'binary_sensor',
-                        device_class: 'door',
-                        unique_id: '$deviceid-freezer_door',
-                        state_topic: '$this/freezer_door',
-                        name: 'Freezer door',
-                    },
-                },
-            }),
-        )
+        return allowExtendedType({
+            fridge_setpoint: {
+                platform: 'number',
+                device_class: 'temperature',
+                unique_id: '$deviceid-fridge_setpoint',
+                state_topic: '$this/fridge_setpoint',
+                command_topic: '$this/fridge_setpoint/set',
+                name: 'Fridge temperature',
+                ...range(fridge, unit),
+            },
+            freezer_setpoint: {
+                platform: 'number',
+                device_class: 'temperature',
+                unique_id: '$deviceid-freezer_setpoint',
+                state_topic: '$this/freezer_setpoint',
+                command_topic: '$this/freezer_setpoint/set',
+                name: 'Freezer temperature',
+                ...range(freezer, unit),
+            },
+            express_freeze: {
+                platform: 'switch',
+                icon: 'mdi:snowflake',
+                unique_id: '$deviceid-express_freeze',
+                state_topic: '$this/express_freeze',
+                command_topic: '$this/express_freeze/set',
+                name: 'Ice Plus',
+            },
+            fresh_air_filter: {
+                platform: 'select',
+                icon: 'mdi:air-filter',
+                unique_id: '$deviceid-fresh_air_filter',
+                state_topic: '$this/fresh_air_filter',
+                command_topic: '$this/fresh_air_filter/set',
+                name: 'Fresh air filter mode',
+                options: this.freshAirModes().options,
+            },
+            water_filter: {
+                platform: 'binary_sensor',
+                device_class: 'problem',
+                entity_category: 'diagnostic',
+                icon: 'mdi:water-opacity',
+                unique_id: '$deviceid-water_filter',
+                state_topic: '$this/water_filter',
+                name: 'Water filter health',
+            },
+            water_filter_months: {
+                platform: 'sensor',
+                entity_category: 'diagnostic',
+                unique_id: '$deviceid-water_filter_months',
+                state_topic: '$this/water_filter_months',
+                name: 'Water filter months',
+                icon: 'mdi:calendar-clock',
+                unit_of_measurement: 'months',
+                suggested_display_precision: 0,
+            },
+            fresh_air_filter_replace: {
+                platform: 'binary_sensor',
+                device_class: 'problem',
+                entity_category: 'diagnostic',
+                icon: 'mdi:air-filter',
+                unique_id: '$deviceid-fresh_air_filter_replace',
+                state_topic: '$this/fresh_air_filter_replace',
+                name: 'Fresh air filter health',
+            },
+            smart_grid: {
+                platform: 'select',
+                icon: 'mdi:transmission-tower',
+                unique_id: '$deviceid-smart_grid',
+                state_topic: '$this/smart_grid',
+                command_topic: '$this/smart_grid/set',
+                name: 'Smart Grid',
+                options: SMART_GRID_OPTIONS.options,
+            },
+            fridge_door: {
+                platform: 'binary_sensor',
+                device_class: 'door',
+                unique_id: '$deviceid-fridge_door',
+                state_topic: '$this/fridge_door',
+                name: 'Fridge door',
+            },
+            freezer_door: {
+                platform: 'binary_sensor',
+                device_class: 'door',
+                unique_id: '$deviceid-freezer_door',
+                state_topic: '$this/freezer_door',
+                name: 'Freezer door',
+            },
+        })
     }
 
     processAABB(buf: Buffer) {
@@ -277,7 +282,7 @@ export default class Device extends AABBDevice {
         this.publishProperty('freezer_setpoint', freezer.get(status.freezerSetpoint))
         this.publishProperty('express_freeze', status.expressFreeze === EXPRESS_ON ? 'ON' : 'OFF')
 
-        const freshAirMode = FRESH_AIR_MODES.map(status.freshAirFilter)
+        const freshAirMode = this.freshAirModes().map(status.freshAirFilter)
         if (freshAirMode !== undefined) this.publishProperty('fresh_air_filter', freshAirMode)
         this.publishProperty('fresh_air_filter_replace', status.freshAirFilter === FRESH_AIR_REPLACE ? 'ON' : 'OFF')
 
@@ -316,7 +321,7 @@ export default class Device extends AABBDevice {
             else setting.freezerSetpoint = raw
             setting.tempUnit = unit === 'C' ? 1 : 0
         } else if (prop === 'fresh_air_filter') {
-            const code = FRESH_AIR_MODES.unmap(mqttValue)
+            const code = this.freshAirModes().unmap(mqttValue)
             if (code === undefined) {
                 this.log(`${prop}: cannot be set to ${mqttValue}`)
                 return
@@ -341,7 +346,7 @@ export default class Device extends AABBDevice {
 
     // packet captures showed 0x00 in a few setting commands instead of 0xFF, so we'll preserve those. these fields don't seem to do
     // anything on this unit, so they're probably safe?
-    private buildSetting(setting: Partial<Status>) {
+    protected buildSetting(setting: Partial<Status>) {
         const body = packStatus(
             { dispenserMode: 0, dispenserCapacity: 0, dispenserUnit: 0, monDataNumber: 0, ...setting },
             SETTING_LEN,
