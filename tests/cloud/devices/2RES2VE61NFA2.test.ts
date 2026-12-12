@@ -22,24 +22,41 @@ const SAMPLE_ENERGY = buf('AA0910AF0F000ADEBB')
 // 15-minute usage report: door openings 3 (total 4), open 68 s (total 126 s).
 const SAMPLE_USAGE = buf('AA2C10C5020601000300000402000000000003000300000311004400007E1200000000001300260000265FBB')
 
+// F017 setpoint writes as sent to the real fridge on 2026-12-12; it answered 10 00 17 00 and its next
+// status showed only the new setpoint.
+const SENT_FRIDGE_4C =
+    'AA7CF017FF04FFFFFFFFFFFF01FFFFFFFFFFFFFFFFFFFFFFFF000000FFFF00FFFFFFFF00FFFFFFFFFFFFFFFFFF00FFFFFF1EFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0AFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFBABB'
+const SENT_FRIDGE_3C =
+    'AA7CF017FF05FFFFFFFFFFFF01FFFFFFFFFFFFFFFFFFFFFFFF000000FFFF00FFFFFFFF00FFFFFFFFFFFFFFFFFF00FFFFFF1EFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0AFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFA5BB'
+const SENT_FREEZER_M18C =
+    'AA7CF017FFFF04FFFFFFFFFF01FFFFFFFFFFFFFFFFFFFFFFFF000000FFFF00FFFFFFFF00FFFFFFFFFFFFFFFFFF00FFFFFF1EFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0AFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFBABB'
+const SENT_FREEZER_M19C =
+    'AA7CF017FFFF05FFFFFFFFFF01FFFFFFFFFFFFFFFFFFFFFFFF000000FFFF00FFFFFFFF00FFFFFFFFFFFFFFFFFF00FFFFFF1EFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0AFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFA5BB'
+
+const hex = (b: Buffer) => b.toString('hex').toUpperCase()
+
 function makeDevice() {
     const ha = new MockHAConnection()
     const thinq = new MockThinq2Device(DEVICE_ID, META)
-    new DUT(ha.asConnection(), thinq, META)
-    return { ha, thinq }
+    const dev = new DUT(ha.asConnection(), thinq, META)
+    return { ha, thinq, dev }
 }
 
 describe(MODEL_ID, () => {
-    test('initial status publishes read-only config and decodes setpoints and door', () => {
+    test('initial status publishes config and decodes setpoints and door', () => {
         const { ha, thinq } = makeDevice()
         assert.ok(!(DEVICE_ID in ha.devices))
         thinq.emit('data', SAMPLE_INITIAL)
 
         const dev = ha.devices[DEVICE_ID]
         const components = dev.config!.components as Record<string, Record<string, unknown>>
-        assert.equal(components.fridge_setpoint.platform, 'sensor')
+        assert.equal(components.fridge_setpoint.platform, 'number')
         assert.equal(components.fridge_setpoint.unit_of_measurement, '°C')
-        assert.equal(components.fridge_setpoint.command_topic, undefined)
+        assert.equal(components.fridge_setpoint.min, 1)
+        assert.equal(components.fridge_setpoint.max, 7)
+        assert.equal(components.freezer_setpoint.platform, 'number')
+        assert.equal(components.freezer_setpoint.min, -23)
+        assert.equal(components.freezer_setpoint.max, -15)
         assert.equal(components.door.platform, 'binary_sensor')
         assert.equal(components.energy.device_class, 'energy')
         assert.equal(components.energy.state_class, 'total_increasing')
@@ -73,5 +90,40 @@ describe(MODEL_ID, () => {
         const p = ha.devices[DEVICE_ID].properties
         assert.equal(p.door_openings, 4)
         assert.equal(p.door_open_time, 126)
+    })
+
+    test('HA setpoint writes send the F017 commands checked on the fridge', () => {
+        const cases: [string, string, string][] = [
+            ['fridge_setpoint', '4', SENT_FRIDGE_4C],
+            ['fridge_setpoint', '3', SENT_FRIDGE_3C],
+            ['freezer_setpoint', '-18', SENT_FREEZER_M18C],
+            ['freezer_setpoint', '-19', SENT_FREEZER_M19C],
+        ]
+        for (const [prop, value, expected] of cases) {
+            const { thinq, dev } = makeDevice()
+            thinq.emit('data', SAMPLE_INITIAL)
+            thinq.resetRecorder()
+            dev.setProperty(prop, value)
+            assert.equal(thinq.outbox.length, 1, `${prop}=${value}`)
+            assert.equal(hex(thinq.outbox[0]), expected, `${prop}=${value}`)
+        }
+    })
+
+    test('out-of-range or unknown writes send nothing', () => {
+        const cases: [string, string][] = [
+            ['fridge_setpoint', '0'],
+            ['fridge_setpoint', '8'],
+            ['fridge_setpoint', '3.5'],
+            ['freezer_setpoint', '-24'],
+            ['freezer_setpoint', '-14'],
+            ['nonsense', '1'],
+        ]
+        for (const [prop, value] of cases) {
+            const { thinq, dev } = makeDevice()
+            thinq.emit('data', SAMPLE_INITIAL)
+            thinq.resetRecorder()
+            dev.setProperty(prop, value)
+            assert.equal(thinq.outbox.length, 0, `${prop}=${value}`)
+        }
     })
 })

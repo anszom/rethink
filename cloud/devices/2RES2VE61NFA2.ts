@@ -7,6 +7,8 @@ import AABBDevice from './aabb_device'
 import {
     convertFreezerTemperature,
     convertFridgeTemperature,
+    freezerRange,
+    fridgeRange,
     type TemperatureUnit,
     unpackStatus,
 } from './fridge_common'
@@ -24,7 +26,11 @@ import {
 //   [7] any door open, 0/1: the fridge and freezer doors set the same byte
 //   [8] unit, 1 = Celsius
 // Pulling out the water reservoir changed nothing; the ice maker and reservoir are not reported.
-// Read-only: this fridge's F017 write is not captured yet, so no setpoint control.
+//
+// Setpoints are written with the 118-byte F017 command of 2REBGLUB_2P__ / 2REF11EIDG__4: 0xFF everywhere
+// (no change) except the fixed bytes and the field being set. Checked on the real fridge (2026-12-12):
+// it answers 10 00 17 00, and the next status changes only the setpoint byte. Fridge 3 -> 4 -> 3 °C and
+// freezer -19 -> -18 -> -19 °C, in Celsius.
 //
 // Every 15 minutes the fridge also sends:
 //   10 AF <minutes> <Wh: u16>   energy used since the last report (<minutes> is 15, sometimes 16).
@@ -38,6 +44,19 @@ import {
 const STATUS_LENGTH = 95
 const DOOR_OPENINGS_RECORD = 0x01
 const DOOR_OPEN_TIME_RECORD = 0x11
+
+const COMMAND_FIXED: Record<number, number> = {
+    21: 0x00,
+    22: 0x00,
+    23: 0x00,
+    26: 0x00,
+    31: 0x00,
+    41: 0x00,
+    45: 0x1e,
+    70: 0x0a,
+    102: 0x00,
+}
+const COMMAND_LENGTH = 118
 
 export default class Device extends AABBDevice {
     readonly deviceConfig: DeviceDiscovery
@@ -56,27 +75,28 @@ export default class Device extends AABBDevice {
     setTemperatureUnit(unit: TemperatureUnit) {
         if (this.temperatureUnit === unit) return
         this.temperatureUnit = unit
-        const unit_of_measurement = unit === 'C' ? '°C' : '°F'
 
         this.setConfig(
             allowExtendedType({
                 ...this.deviceConfig,
                 components: {
                     fridge_setpoint: {
-                        platform: 'sensor',
+                        platform: 'number',
                         device_class: 'temperature',
                         unique_id: '$deviceid-fridge_setpoint',
                         state_topic: '$this/fridge_setpoint',
-                        name: 'Fridge setpoint',
-                        unit_of_measurement,
+                        command_topic: '$this/fridge_setpoint/set',
+                        name: 'Fridge temperature',
+                        ...fridgeRange(unit),
                     },
                     freezer_setpoint: {
-                        platform: 'sensor',
+                        platform: 'number',
                         device_class: 'temperature',
                         unique_id: '$deviceid-freezer_setpoint',
                         state_topic: '$this/freezer_setpoint',
-                        name: 'Freezer setpoint',
-                        unit_of_measurement,
+                        command_topic: '$this/freezer_setpoint/set',
+                        name: 'Freezer temperature',
+                        ...freezerRange(unit),
                     },
                     door: {
                         platform: 'binary_sensor',
@@ -154,7 +174,29 @@ export default class Device extends AABBDevice {
         }
     }
 
-    setProperty(_prop: string, _mqttValue: string) {
-        // read-only for now
+    command(fields: Record<number, number>) {
+        const message = Buffer.alloc(2 + COMMAND_LENGTH, 0xff)
+        message[0] = 0xf0
+        message[1] = 0x17
+        for (const [index, value] of Object.entries({ ...COMMAND_FIXED, ...fields })) message[2 + Number(index)] = value
+        this.send(message)
+    }
+
+    setProperty(prop: string, mqttValue: string) {
+        // no setProperty is expected before the unit is known (no config yet), but stay safe
+        const unit = this.temperatureUnit || 'C'
+        const unitByte = unit === 'C' ? 1 : 0
+        const value = Number(mqttValue)
+        if (prop === 'fridge_setpoint') {
+            const { min, max } = fridgeRange(unit)
+            if (Number.isInteger(value) && value >= min && value <= max)
+                this.command({ 1: convertFridgeTemperature(unit, value), 8: unitByte })
+        } else if (prop === 'freezer_setpoint') {
+            const { min, max } = freezerRange(unit)
+            if (Number.isInteger(value) && value >= min && value <= max)
+                this.command({ 2: convertFreezerTemperature(unit, value), 8: unitByte })
+        } else {
+            console.warn(`Unknown property ${prop}`)
+        }
     }
 }
