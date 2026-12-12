@@ -79,14 +79,15 @@ export function energy(dev: ACDevice, config: DeviceDiscovery) {
             'energysave',
             { name: 'Energy saving', icon: 'mdi:flower' },
             ON_OFF,
-            true,
+            // the unit comes back with it off (seen on DualCool), and each re-send beeps
+            (val) => val !== 'OFF',
             coolOnly,
             { resendOnEdges: true },
         )
         dev.descriptions.add(
             config,
             'energysave',
-            'Energy saving: reduces the power input, which also reduces cooling capacity. The choice is ' +
+            'Energy saving: reduces the power input, which also reduces cooling capacity. When on, it is ' +
                 're-applied whenever the AC is back in Cooling.',
             coolOnly.text,
         )

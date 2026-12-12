@@ -235,6 +235,13 @@ describe(MODEL_ID, () => {
         thinq.emit('data', notify([0x1f9, 0]))
         assert.deepEqual(sentTLVs(), [[[0x20d, 1]]])
 
+        // off is not re-sent: the unit comes back with it off
+        ha.setProperty(DEVICE_ID, 'energysave', 'command', 'OFF')
+        thinq.resetRecorder()
+        thinq.emit('data', notify([0x1f9, 4]))
+        thinq.emit('data', notify([0x1f9, 0]))
+        assert.deepEqual(sentTLVs(), [])
+
         dev.drop()
     })
 
@@ -392,6 +399,15 @@ describe(MODEL_ID, () => {
         assert.equal(ha.getProperty(DEVICE_ID, 'jet', 'state'), 'ON')
         thinq.emit('data', notify([0x1f9, 2], [0x323, 0]))
         assert.equal(ha.getProperty(DEVICE_ID, 'jet', 'state'), 'ON')
+
+        // off is not re-sent: the unit comes back without Jet
+        thinq.emit('data', notify([0x1f9, 0]))
+        ha.setProperty(DEVICE_ID, 'jet', 'command', 'OFF')
+        thinq.resetRecorder()
+        thinq.emit('data', notify([0x1f9, 4]))
+        thinq.emit('data', notify([0x1f7, 0]))
+        thinq.emit('data', notify([0x1f7, 1], [0x1f9, 0]))
+        assert.deepEqual(tlvsSent(thinq), [])
 
         dev.drop()
     })

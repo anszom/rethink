@@ -30,8 +30,9 @@ export function jet(dev: ACDevice, config: DeviceDiscovery) {
      * in the OFF state is ignored. Be consistent and only allow enabling Jet mode when running in
      * the right mode.
      *
-     * The value needs to be written at each power up in heat/cool mode, but in a separate message:
-     * it is remembered and re-sent.
+     * Jet needs to be written again at each power up in heat/cool mode, in a separate message: it is
+     * remembered and re-sent. Off is not: the unit comes up without Jet (seen on DualCool), and each
+     * re-send beeps.
      */
     const cool = jetCool || viraat
     const modes = [cool ? COOL : -1, jetHeat ? HEAT : -1].filter((m) => m >= 0)
@@ -52,7 +53,7 @@ export function jet(dev: ACDevice, config: DeviceDiscovery) {
                 write_xform: (val) => (val === 'ON' ? jetCode() : 0),
                 read_xform: (raw) => (raw !== 0 && raw === jetCode() ? 'ON' : 'OFF'),
             },
-            true,
+            (val) => val !== 'OFF',
             req,
         )
         dev.descriptions.add(config, 'jet', jetText, req.text)
@@ -74,8 +75,8 @@ export function jet(dev: ACDevice, config: DeviceDiscovery) {
             },
             read_xform: (raw) => (raw === VIRAAT ? 'viraat' : raw !== 0 && raw === jetCode() ? 'jet' : 'off'),
         },
-        // Viraat is not known to survive a re-send at power-up
-        (val) => val !== 'viraat',
+        // Viraat is not known to survive a re-send at power-up; off is not re-sent, as above
+        (val) => val === 'jet',
         req,
     )
     dev.descriptions.add(

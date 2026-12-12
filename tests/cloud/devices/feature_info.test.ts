@@ -281,6 +281,28 @@ describe('StateGate.addField', () => {
         assert.deepEqual(sent(), [[[ID, 2]]])
     })
 
+    test('with a remember callback rejecting off, only on is re-sent', () => {
+        const { dev, thinq, config, sent, gate, setState } = makeDevice()
+        gate.addField(config, ID, 'x', {}, onOff, (val) => val !== 'OFF', anyOn)
+
+        setState(COOL)
+        dev.setProperty('x-', 'ON')
+        thinq.resetRecorder()
+        setState(HEAT)
+        assert.deepEqual(sent(), [[[ID, 1]]])
+
+        dev.setProperty('x-', 'OFF')
+        thinq.resetRecorder()
+        setState(COOL)
+        assert.deepEqual(sent(), [])
+
+        dev.setProperty('x-', 'ON')
+        dev.processKeyValue(ID, 0) // the unit ends it
+        thinq.resetRecorder()
+        setState(HEAT)
+        assert.deepEqual(sent(), [])
+    })
+
     test('with resendOnEdges, the first report counts as an edge', () => {
         const { dev, config, sent, gate, setState } = makeDevice()
         gate.addField(config, ID, 'x', {}, onOff, true, anyOn, { resendOnEdges: true })
