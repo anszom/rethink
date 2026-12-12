@@ -358,10 +358,11 @@ describe(MODEL_ID, () => {
         dev.drop()
     })
 
-    test('energy sensor with ACCUMULATE_INDOOR', (t) => {
+    test('energy sensor with ACCUMULATE_INDOOR, no filter sensors without mFilter', (t) => {
         const { ha, thinq, dev } = buildReadyDevice(t)
         const components = ha.devices[DEVICE_ID]!.config!.components
         assert.ok(components.energy_total)
+        assert.ok(!components.filterremaining)
 
         thinq.emit('data', buf(QUERY_RESPONSE_HEX))
         assert.equal(ha.getProperty(DEVICE_ID, 'energy_total', 'state'), 49338)

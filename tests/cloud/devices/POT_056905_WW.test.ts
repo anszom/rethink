@@ -187,4 +187,16 @@ describe(MODEL_ID, () => {
 
         dev.drop()
     })
+
+    test('filter sensors with mFilter', (t) => {
+        const { ha, thinq, dev } = buildReadyDevice(t)
+        const components = ha.devices[DEVICE_ID].config!.components
+        assert.ok(components.filterremaining && components.filterlife)
+
+        thinq.emit('data', buf(QUERY_RESPONSE_HEX))
+        assert.equal(ha.getProperty(DEVICE_ID, 'filterremaining', 'state'), 146)
+        assert.equal(ha.getProperty(DEVICE_ID, 'filterlife', 'state'), 250)
+
+        dev.drop()
+    })
 })

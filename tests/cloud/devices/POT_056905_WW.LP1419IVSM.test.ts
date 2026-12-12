@@ -63,4 +63,15 @@ describe('POT_056905_WW LP1419IVSM (fw 115100)', () => {
 
         dev.drop()
     })
+
+    test('filter remaining time counts down, filter lifetime stays', (t) => {
+        const { ha, thinq, dev } = buildReadyDevice(t, CAPS_RESPONSE_HEX, QUERY_RESPONSE_HEX)
+        assert.equal(ha.getProperty(DEVICE_ID, 'filterremaining', 'state'), 217)
+        assert.equal(ha.getProperty(DEVICE_ID, 'filterlife', 'state'), 250)
+
+        thinq.emit('data', buf(QUERY_RESPONSE_OFF_HEX))
+        assert.equal(ha.getProperty(DEVICE_ID, 'filterremaining', 'state'), 216)
+
+        dev.drop()
+    })
 })

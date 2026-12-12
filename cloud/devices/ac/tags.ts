@@ -41,6 +41,10 @@ export const START_TIMER = 0x21c // minutes
 export const POWER_METER = 0x2b3 // W
 export const ENERGY_ACCUM = 0x232 // Wh
 export const ERROR_CODE = 0x221
+// The cloud reports 0x355 as filterMngStates.useTime, but the ThinQ app shows it as the remaining time
+// (and maxTime minus it as used), and it counts down on the units
+export const FILTER_REMAINING = 0x355 // h
+export const FILTER_LIFE = 0x356 // airState.filterMngStates.maxTime, h
 export const IDU_THERMO_ON = 0x189 // the indoor unit is actively cooling/heating
 export const IDU_RUNNING_ALT = 0x6c // as IDU_THERMO_ON, on units without it
 export const CAPACITY = 0x32e // kBTU/h
@@ -68,7 +72,7 @@ export const CAPS_EEPROM_CHECKSUM = 0x2da // present most caps replies seen so f
 export const CAPS_FIRMWARE_VERSION = 0x2db // present most caps replies seen so far
 export const CAPS_AIR_POLUTION = 0x2dd // support.airPolution
 export const CAPS_COMMON_FUNC = 0x2f0 // commonFunc
-export const CAPS_MFILTER = 0x2f1
+export const CAPS_MFILTER = 0x2f1 // support.mFilter
 export const CAPS_RAC_MODE_EXT = 0x34f // racModeExt
 export const CAPS_RAC_MODE_EXT2 = 0x350
 export const CAPS_SAC_SUBMODE = 0x374 // sacSubMode
@@ -117,7 +121,7 @@ export const ACCUM_MOMENTARY_OUTDOOR = 0x4
 export const DISPLAY_BRIGHTNESS_CONTROL = 0x2
 export const DISPLAY_RAC_88_CONTROL = 0x8000
 
-// CAPS_MFILTER bits: units with these manage the filter differently, see initProbeForFilter
+// CAPS_MFILTER bits: units with these report the filter as regular TLV values
 export const MFILTER_1 = 0x1
 export const MFILTER_200 = 0x200
 

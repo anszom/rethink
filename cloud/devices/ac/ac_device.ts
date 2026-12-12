@@ -18,6 +18,7 @@ import { timers } from './features/timers'
 import { autodry } from './features/autodry'
 import { energyMeter, powerMeter } from './features/power_meter'
 import { diagnostics } from './features/diagnostics'
+import { mFilter } from './features/filter_mfilter'
 import { airclean } from './features/airclean'
 import { energy } from './features/energy'
 import { humidity } from './features/humidity'
@@ -77,6 +78,7 @@ export const DEFAULT_FEATURES: ACFeature[] = [
     powerMeter,
     energyMeter,
     diagnostics,
+    mFilter,
     humidity,
     comfort,
     windowDetection,
