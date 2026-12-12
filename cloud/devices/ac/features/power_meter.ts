@@ -1,4 +1,4 @@
-// The power reading (0x2b3).
+// The power reading (0x2b3) and the energy counter (0x232).
 import type ACDevice from '../ac_device'
 import type { DeviceDiscovery } from '@/cloud/homeassistant'
 import * as T from '../tags'
@@ -28,4 +28,23 @@ export function powerMeter(dev: ACDevice, config: DeviceDiscovery) {
         writable: false,
         read_xform: accumMode & T.ACCUM_MOMENTARY_OUTDOOR ? undefined : (raw) => Math.max(5, raw - 60),
     })
+}
+
+export function energyMeter(dev: ACDevice, config: DeviceDiscovery) {
+    if (!dev.caps.has('accumMode', T.ACCUM_ACCUMULATE_INDOOR) || dev.raw_clip_state[T.ENERGY_ACCUM] == null) return
+
+    // What the counter covers differs between models: the LP1419IVSM restarts it from 0 at each switch-on
+    // (and reads 0 while off), a DualCool RAC reports a lifetime total (49338 Wh). total_increasing takes
+    // both, as it treats a drop as a reset. The cloud doesn't map it, so LG's meaning is unknown.
+    const energyTotal = {
+        platform: 'sensor',
+        unique_id: '$deviceid-energy_total',
+        name: 'Energy total',
+        device_class: 'energy',
+        unit_of_measurement: 'Wh',
+        state_class: 'total_increasing',
+        entity_category: 'diagnostic',
+    }
+    config['components']['energy_total'] = energyTotal
+    dev.addField(config, { id: T.ENERGY_ACCUM, name: '', comp: 'energy_total', writable: false })
 }

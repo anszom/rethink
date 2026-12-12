@@ -180,4 +180,11 @@ describe(MODEL_ID, () => {
 
         dev.drop()
     })
+
+    test('no energy sensor without ACCUMULATE_INDOOR', (t) => {
+        const { ha, dev } = buildReadyDevice(t)
+        assert.ok(!ha.devices[DEVICE_ID].config!.components.energy_total)
+
+        dev.drop()
+    })
 })

@@ -358,6 +358,16 @@ describe(MODEL_ID, () => {
         dev.drop()
     })
 
+    test('energy sensor with ACCUMULATE_INDOOR', (t) => {
+        const { ha, thinq, dev } = buildReadyDevice(t)
+        const components = ha.devices[DEVICE_ID]!.config!.components
+        assert.ok(components.energy_total)
+
+        thinq.emit('data', buf(QUERY_RESPONSE_HEX))
+        assert.equal(ha.getProperty(DEVICE_ID, 'energy_total', 'state'), 49338)
+        dev.drop()
+    })
+
     test('Jet follows the mode and is re-sent on entering a Jet mode', (t) => {
         // the captured caps advertise Jet in cool and heat; the unit is on, in heat
         const { ha, thinq, dev } = buildReadyDevice(t)

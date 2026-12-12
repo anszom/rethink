@@ -39,6 +39,7 @@ export const STOP_TIMER = 0x21b // minutes
 export const START_TIMER = 0x21c // minutes
 
 export const POWER_METER = 0x2b3 // W
+export const ENERGY_ACCUM = 0x232 // Wh
 export const ERROR_CODE = 0x221
 export const IDU_THERMO_ON = 0x189 // the indoor unit is actively cooling/heating
 export const IDU_RUNNING_ALT = 0x6c // as IDU_THERMO_ON, on units without it
@@ -108,6 +109,7 @@ export const RESERVE_TIMEBS_ONOFF = 0x10
 export const RESERVE_SLEEP_TIMER_12H = 0x4000
 
 // CAPS_ACCUM_MODE bits
+export const ACCUM_ACCUMULATE_INDOOR = 0x1
 export const ACCUM_MOMENTARY_INOUTDOOR = 0x2
 export const ACCUM_MOMENTARY_OUTDOOR = 0x4
 
