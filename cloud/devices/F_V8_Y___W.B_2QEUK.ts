@@ -222,7 +222,15 @@ export default class Device extends AABBDevice {
     }
 
     processAABB(buf: Buffer) {
-        this.processCommonStatus(buf, 0x20, 39, this.processStatus)
+        if (this.processCommonStatus(buf, 0x20, 39, this.processStatus)) return
+
+        // WV9-1609B (F_V__Y___W.B__QEUK) uses the long AA FF framing: a plain EB status frame carries the 39-byte
+        // record after an 11-byte envelope-style header, and 0A envelopes carry EC records
+        if (buf[0] === 0x20 && buf[1] === 0xeb && buf.length === 13 + 39 + 1 && buf.readUInt16BE(11) === 39) {
+            this.processStatus(buf.subarray(13, 13 + 39))
+            return
+        }
+        this.processEnvelopedStatus(buf, 0x20, 39, this.processStatus)
     }
 
     processStatus(buf: Buffer) {
