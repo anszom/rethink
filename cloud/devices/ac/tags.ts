@@ -96,6 +96,8 @@ export const RAC_SUBMODE_STEP_H = 0x8
 // swing on/off only (SWING_UP_DOWN / SWING_LEFT_RIGHT), e.g. portable units
 export const RAC_SUBMODE_SWING_V = 0x10
 export const RAC_SUBMODE_SWING_H = 0x20
+// JET_INDI: wMode.jet HIMALAYAS_COOL (JET = 4), sold as "Viraat" in India
+export const RAC_SUBMODE_JET_INDI = 0x800000
 
 // CAPS_RESERVE bits
 export const RESERVE_SLEEP_TIMER = 0x1

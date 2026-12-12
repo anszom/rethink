@@ -105,7 +105,10 @@ export class StateGate<T> {
     /**
      * A setting that the unit only accepts while the requirement is met, gated as with gate(). Reads
      * outside that state are ignored. With `remember`, the last requested value is re-sent whenever
-     * the state changes to one that accepts it (like airclean/energysave).
+     * the state changes to one that accepts it (like airclean/energysave). A callback for `remember`
+     * selects the values to remember: reading or writing any other value forgets the setting, so
+     * nothing is re-sent until a remembered value is seen again. For modes the unit ends by itself,
+     * or that are not known to survive a re-send.
      */
     addField(
         config: DeviceDiscovery,
@@ -113,12 +116,13 @@ export class StateGate<T> {
         name: string,
         component: Record<string, unknown>,
         xform: Pick<FieldDefinition, 'read_xform' | 'write_xform'>,
-        remember: boolean,
+        remember: boolean | ((value: string) => boolean),
         req: Requirement<T>,
         opts: GatedFieldOptions = {},
     ) {
         const memory = { name, req, onEdges: !!opts.resendOnEdges, value: undefined as string | undefined }
         if (remember) this.remembered.push(memory)
+        const keep = (val: string) => (typeof remember !== 'function' || remember(val) ? val : undefined)
 
         config['components'][name] = allowExtendedType<ComponentInfo, ComponentInfo & Record<string, unknown>>({
             platform: 'switch',
@@ -135,12 +139,12 @@ export class StateGate<T> {
             comp: name,
             read_xform: xform.read_xform,
             write_xform: (val) => {
-                memory.value = val
+                memory.value = keep(val)
                 return xform.write_xform!(val)
             },
             read_callback: (val) => {
                 if (!this.met(req)) return false
-                memory.value = String(val)
+                memory.value = keep(String(val))
                 return true
             },
             write_callback: () => this.met(req),

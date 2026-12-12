@@ -255,6 +255,32 @@ describe('StateGate.addField', () => {
         assert.deepEqual(sent(), [[[ID, 1]]])
     })
 
+    test('with a remember callback, other values forget the setting', () => {
+        const { dev, thinq, config, sent, gate, setState } = makeDevice()
+        const xform = { write_xform: (val: string) => Number(val), read_xform: (raw: number) => String(raw) }
+        gate.addField(config, ID, 'x', {}, xform, (val) => val !== '4', anyOn)
+
+        setState(COOL)
+        dev.setProperty('x-', '1')
+        dev.processKeyValue(ID, 4) // the unit reports a value not to remember
+
+        thinq.resetRecorder()
+        setState('off')
+        setState(HEAT)
+        assert.deepEqual(sent(), [])
+
+        dev.setProperty('x-', '4') // nor when written
+        thinq.resetRecorder()
+        setState('off')
+        setState(COOL)
+        assert.deepEqual(sent(), [])
+
+        dev.processKeyValue(ID, 2) // a remembered value again
+        setState('off')
+        setState(HEAT)
+        assert.deepEqual(sent(), [[[ID, 2]]])
+    })
+
     test('with resendOnEdges, the first report counts as an edge', () => {
         const { dev, config, sent, gate, setState } = makeDevice()
         gate.addField(config, ID, 'x', {}, onOff, true, anyOn, { resendOnEdges: true })
