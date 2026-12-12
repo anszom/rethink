@@ -46,7 +46,7 @@ const OPT2_RINSE_SPIN = 0x20
 const STATE_OFF = 0
 const STATE_END = 16
 
-const ERROR = Enum.of({
+export const ERROR = Enum.of({
     IE: 2,
     OE: 3,
     UE: 4,
@@ -76,7 +76,7 @@ const ERROR = Enum.of({
 
 // For this model the wire state values are the modelJSON enum indices. All states seen in the complete
 // capture matched these values exactly; the remaining entries come from this washer's own modelJSON.
-const STATUS = Enum.of({
+export const STATUS = Enum.of({
     Off: 0,
     Standby: [1, 27], // the second code is FROZEN_PREVENT_INITIAL
     Paused: [2, 28], // the second code is FROZEN_PREVENT_PAUSE
@@ -102,7 +102,7 @@ const STATUS = Enum.of({
 
 // Every physical dial position was captured. Downloaded uses LG's 0xFF sentinel as a real selection on
 // this model; 0x00 is the no-selection value seen while powered off.
-const COURSE = Enum.of({
+export const COURSE = Enum.of({
     Allergiene: 0x05,
     Bedding: 0x0d,
     Delicates: 0x16,
@@ -119,7 +119,7 @@ const COURSE = Enum.of({
     Downloaded: 0xff,
 })
 
-const SOIL = Enum.of({
+export const SOIL = Enum.of({
     Light: 1,
     'Light/Normal': 2,
     Normal: 3,
@@ -128,7 +128,7 @@ const SOIL = Enum.of({
 })
 
 // These are this modelJSON's values, confirmed by stepping the physical settings buttons.
-const TEMP = Enum.of({
+export const TEMP = Enum.of({
     'Tap Cold': 13,
     Cold: 14,
     'Eco Warm': 15,
@@ -138,14 +138,14 @@ const TEMP = Enum.of({
     'Extra Hot': 19,
 })
 
-const RINSE = Enum.of({
+export const RINSE = Enum.of({
     Normal: 14,
     Plus: 15,
     'Plus 2': 16,
     'Plus 3': 17,
 })
 
-const SPIN = Enum.of({
+export const SPIN = Enum.of({
     'No Spin': 12,
     Low: 13,
     Medium: 14,
@@ -153,7 +153,7 @@ const SPIN = Enum.of({
     'Extra High': 16,
 })
 
-const BUZZER = Enum.of({
+export const BUZZER = Enum.of({
     Off: 0,
     '1': 1,
     '2': 2,
