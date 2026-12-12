@@ -130,7 +130,12 @@ export default class Device extends AABBDevice {
         }
     }
 
-    private sendHoodCommand() {
+    private sendHoodCommand(fanSpeed: number, lightLevel: number) {
+        // The microwave beeps on every write, so skip ones that wouldn't change the hood.
+        if (fanSpeed === this.fanSpeed && lightLevel === this.lightLevel) return
+        this.fanSpeed = fanSpeed
+        this.lightLevel = lightLevel
+
         // The ThinQ app clears the other hood control on every change. Sending the complete
         // desired state avoids that behavior; the combined form was verified on live hardware.
         this.send(
@@ -151,21 +156,17 @@ export default class Device extends AABBDevice {
 
     setProperty(prop: string, mqttValue: string) {
         if (prop === 'fan_power') {
-            this.fanSpeed = mqttValue === 'ON' ? this.fanSpeed || 1 : 0
-            this.sendHoodCommand()
+            this.sendHoodCommand(mqttValue === 'ON' ? this.fanSpeed || 1 : 0, this.lightLevel)
         } else if (prop === 'fan_speed') {
             const value = Number(mqttValue)
             if (!Number.isFinite(value)) return
-            this.fanSpeed = Math.min(this.maxFanSpeed, Math.max(0, Math.round(value)))
-            this.sendHoodCommand()
+            this.sendHoodCommand(Math.min(this.maxFanSpeed, Math.max(0, Math.round(value))), this.lightLevel)
         } else if (prop === 'light_power') {
-            this.lightLevel = mqttValue === 'ON' ? this.lightLevel || 1 : 0
-            this.sendHoodCommand()
+            this.sendHoodCommand(this.fanSpeed, mqttValue === 'ON' ? this.lightLevel || 1 : 0)
         } else if (prop === 'light_level') {
             const value = Number(mqttValue)
             if (!Number.isFinite(value)) return
-            this.lightLevel = Math.min(2, Math.max(0, Math.round(value)))
-            this.sendHoodCommand()
+            this.sendHoodCommand(this.fanSpeed, Math.min(2, Math.max(0, Math.round(value))))
         } else {
             console.warn(`Unknown property ${prop}`)
         }
