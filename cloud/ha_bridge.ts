@@ -50,6 +50,7 @@ import F3P3CYK2_ from './devices/F3P3CYK2_'
 import RV13B6BSD_D_US_WIFI from './devices/RV13B6BSD_D_US_WIFI'
 import RV13B6ES_D_US_WIFI from './devices/RV13B6ES_D_US_WIFI'
 import RV13D4ASJW_D_US from './devices/RV13D4ASJW_D_US'
+import UDV_TI4441_US from './devices/UDV_TI4441_US'
 import RC90U2_WW from './devices/RC90U2_WW'
 import RH90V9_WW from './devices/RH90V9_WW'
 import RV13D5JSD_D_US from './devices/RV13D5JSD_D_US'
@@ -133,6 +134,7 @@ const t2deviceTypes: Record<string, T2Factory> = {
     RV13B6ES_D_US_WIFI, // LG electric dryer, same frame layout as RV13B6BSD but Wrinkle Care sits in a different bitfield
     RV13D4ASJW_D_US, // LG DLEX4000W electric dryer, RV13B6ES's record layout with its own course/option set and remote control
     RV13D5JSD_D_US, // LG DLEX4200B electric dryer
+    UDV_TI4441_US, // LG DLEX8980V electric steam dryer, RV13D4ASJW_D_US read-only
     WTL_FXU_BDV_NA_01, // LG WashTower
     FAFXU25006, // LG WM5800HVA front-load washer, long 0xFF-escaped AABB framing with 72-byte records
     TLVE5BB, // LG WT21BWV6 top-load washer, long 0xFF-escaped AABB framing with 50-byte records
