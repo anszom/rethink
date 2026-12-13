@@ -164,6 +164,7 @@ const t2deviceTypes: Record<string, T2Factory> = {
     RC90V9_AUS: RC90U2_WW, // LG DVH9-09B heat pump dryer (AU), same records, checked against bridged LG cloud state
     RH90V9_WW, // LG RC10V9AV2W heat pump dryer, RC90U2_WW's records with two more courses
     F3P2CYUBW__: F3P2CYUBE__, // LG WM3850HVA front-load washer, same 44-byte record, no TurboWash; checked against the panel
+    BDH_VI2105_US: BDH_D30007_US, //DLHC4002 heat-pump dryer, same protocol as 5502 but with a less-fancy control panel.
 }
 
 class Bridge {
