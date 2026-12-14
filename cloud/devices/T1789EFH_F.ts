@@ -24,8 +24,8 @@ import { Enum } from '@/util/enum'
 // default for the course that was running in that capture, and the phase/preState pair walks the cycle
 // in the right order across the pause/resume/spin/end captures.
 
-// Offsets below are relative to the record's own 0x19 marker (rec[0]).
-const PHASE_OFFSET = 1
+// Offsets below are relative to rec[0] (a 0x19 marker on this appliance).
+export const PHASE_OFFSET = 1
 // rec[2:4] = [hour][minute], the live countdown. The hour byte is not decoration: a captured 0xE2
 // settings frame carries 01 02 — 62 minutes, which reading the minute byte alone reports as 2.
 const TIME_HOUR_OFFSET = 2
@@ -50,6 +50,7 @@ const TEMP_OFFSET = 10
 // are LG's own and are NOT the JSON's list order — Deep Wash is 0x19 and Pre Wash+Normal 0x29, so a
 // table derived from the ordering would have been wrong for most of the dial.
 const COURSE_OFFSET = 6
+const COURSE_NONE = 0x00
 const COURSE = Enum.of({
     'Not selected': 0x00,
     Normal: 0x01,
@@ -72,13 +73,13 @@ const COURSE = Enum.of({
 // round to off: the byte is plain binary (16 h reads 0x10, which a BCD reading would publish as 10) and
 // its top value 0x13 = 19 matches the model JSON's declared reserveTimeHour maximum. The minute byte
 // never moved — delay is whole hours on this machine.
-const RESERVE_HOUR_OFFSET = 13
-const RESERVE_MIN_OFFSET = 14
+export const RESERVE_HOUR_OFFSET = 13
+export const RESERVE_MIN_OFFSET = 14
 
 // rec[15] and rec[16]: the option bitfields. Every bit below was isolated with a single-button press on
 // the appliance, with the control panel naming the option, and in most cases nothing else in the record
 // moved at all.
-const FLAGS_OFFSET = 15
+export const FLAGS_OFFSET = 15
 const FLAG_CHILD_LOCK = 0x01
 // Door lock. Arming Remote Start locks the lid on its own — no separate action — and set exactly this
 // bit. It is not merely a side effect of remote start, though: it reads ON with remote start OFF through
@@ -107,7 +108,7 @@ const OPT2_SOAK = 0x20
 // rinses plus the added ones — and it then held at 4 through all four rinses without decrementing once.
 // It clears to 0 when the machine powers off, along with the Extra Rinse bit. Not published: the unit is
 // confirmed as rinses only in combination with the course's own default, which is not separable here.
-const RINSE_OFFSET = 11
+export const RINSE_OFFSET = 11
 
 // rec[21] is the smart course currently ACTIVE (non-zero only while the dial sits on Downloaded) and
 // rec[24] is whatever is LOADED in the Downloaded slot, which persists wherever the dial is. Both were
@@ -123,7 +124,7 @@ const RINSE_OFFSET = 11
 // expected base at the same instant, e.g. Curtains -> Bedding, Sweat Stains -> Heavy Duty). The codes
 // are LG's own and are NOT the JSON's list order: an early linear guess predicted Whites at 0x7a, which
 // is actually Half Load Wash.
-const SMART_COURSE_ACTIVE_OFFSET = 21
+export const SMART_COURSE_ACTIVE_OFFSET = 21
 const DOWNLOADED_COURSE_OFFSET = 24
 const SMART_COURSE = Enum.of({
     'Not selected': 0x00,
@@ -191,8 +192,8 @@ const CMD_POWER_OFF = [0xf0, 0x24, 0x01, 0x01, 0x00]
 // It landed here one frame before the door lock bit appeared in rec[15], which is what separates the two.
 // The sibling F3L7CYK5W could not separate them — its door lock and remote start moved in lockstep, so
 // it publishes no remote-start entity at all.
-const REMOTE_START_OFFSET = 17
-const REMOTE_START_ON = 0x01
+export const REMOTE_START_OFFSET = 17
+export const REMOTE_START_ON = 0x01
 
 // Not published, deliberately:
 //   rec[11]  rinse count. It reads 0/2/4 and each unit is worth exactly 12 minutes of cycle time, but
@@ -207,7 +208,7 @@ const REMOTE_START_ON = 0x01
 // (no field for it in the JSON). Cold Wash has a panel button but the machine refused it in every
 // stopped state tried, on three different courses, emitting no frame at all — left unmapped.
 
-const PHASE_OFF = 0x00
+export const PHASE_OFF = 0x00
 const PHASE_PAUSED = 0x02
 
 const STATUS = Enum.of({
@@ -487,49 +488,54 @@ export default class Device extends AABBDevice {
         // Start and resume are the same packet, distinguished by the trailing verb. The appliance
         // enforces its own rule — Remote Start must be armed at the panel, and cannot be armed
         // remotely — so an unarmed start is simply ignored by the washer.
-        const resuming = rec[PHASE_OFFSET] === PHASE_PAUSED
-        this.send(
-            Buffer.from([
-                ...CMD_START,
-                rec[COURSE_OFFSET],
-                rec[SOIL_OFFSET],
-                rec[SPIN_OFFSET],
-                rec[TEMP_OFFSET],
-                rec[RINSE_OFFSET],
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                rec[FLAGS_OFFSET] & ~FLAG_DOOR_LOCK & 0xff,
-                rec[OPT2_OFFSET],
-                resuming ? VERB_RESUME : VERB_START,
-            ]),
-        )
+        this.send(this.startCommand(rec, rec[PHASE_OFFSET] === PHASE_PAUSED))
     }
 
-    private lastRecord?: Buffer
+    protected startCommand(rec: Buffer, resuming: boolean) {
+        return Buffer.from([
+            ...CMD_START,
+            rec[COURSE_OFFSET],
+            rec[SOIL_OFFSET],
+            rec[SPIN_OFFSET],
+            rec[TEMP_OFFSET],
+            rec[RINSE_OFFSET],
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            rec[FLAGS_OFFSET] & ~FLAG_DOOR_LOCK & 0xff,
+            rec[OPT2_OFFSET],
+            resuming ? VERB_RESUME : VERB_START,
+        ])
+    }
 
-    private processRecord(buf: Buffer) {
+    protected initialTime(rec: Buffer) {
+        return rec[INITIAL_TIME_HOUR_OFFSET] * 60 + rec[INITIAL_TIME_MIN_OFFSET]
+    }
+
+    protected lastRecord?: Buffer
+
+    protected processRecord(buf: Buffer) {
         const rec = buf.subarray(1)
         this.lastRecord = rec
         const phase = rec[PHASE_OFFSET]
         const isOff = phase === PHASE_OFF
+        const noCourse = rec[COURSE_OFFSET] === COURSE_NONE
 
         this.publishProperty('power', isOff ? 'OFF' : 'ON')
         this.publishProperty('status', STATUS.map(phase))
-        // powered off the record keeps the last cycle's leftovers; report 0 rather than replaying them
-        this.publishProperty('remaining_time', isOff ? 0 : rec[TIME_HOUR_OFFSET] * 60 + rec[TIME_MIN_OFFSET])
-        this.publishProperty(
-            'initial_time',
-            isOff ? 0 : rec[INITIAL_TIME_HOUR_OFFSET] * 60 + rec[INITIAL_TIME_MIN_OFFSET],
-        )
-        this.publishProperty('course', COURSE.map(rec[COURSE_OFFSET]))
+        // Powered off the record keeps the last cycle's leftovers, and with no course selected it can
+        // hold times the panel does not show; report 0 rather than replaying them.
+        const noTime = isOff || noCourse
+        this.publishProperty('remaining_time', noTime ? 0 : rec[TIME_HOUR_OFFSET] * 60 + rec[TIME_MIN_OFFSET])
+        this.publishProperty('initial_time', noTime ? 0 : this.initialTime(rec))
+        this.publishProperty('course', isOff ? 'Not selected' : COURSE.map(rec[COURSE_OFFSET]))
         this.publishProperty('smart_course', SMART_COURSE.map(rec[SMART_COURSE_ACTIVE_OFFSET]))
         this.publishProperty('downloaded_course', SMART_COURSE.map(rec[DOWNLOADED_COURSE_OFFSET]))
-        this.publishProperty('delay_wash', rec[RESERVE_HOUR_OFFSET] * 60 + rec[RESERVE_MIN_OFFSET])
+        this.publishProperty('delay_wash', isOff ? 0 : rec[RESERVE_HOUR_OFFSET] * 60 + rec[RESERVE_MIN_OFFSET])
         const flags = rec[FLAGS_OFFSET]
         // Lock state is real whether or not a cycle is selected, so these are reported as they come.
         this.publishProperty('child_lock', (flags & FLAG_CHILD_LOCK) !== 0 ? 'ON' : 'OFF')
@@ -537,7 +543,8 @@ export default class Device extends AABBDevice {
         // The cycle options below belong to a selected cycle. Powered off there is no selection, and the
         // appliance zeroes course, soil, spin and temp itself — but NOT the Turbo Wash bit, which stays
         // set from the last cycle and would otherwise leave Home Assistant showing Turbo Wash on beside a
-        // machine that is off. Reported as off for the same reason the times report 0 when off.
+        // machine that is off. Reported as off for the same reason the times report 0 when off. The
+        // TLTU7CBP keeps course, soil and temp in the record too, so those are reported unset when off.
         const opt2 = isOff ? 0 : rec[OPT2_OFFSET]
         const cycleFlags = isOff ? 0 : flags
         this.publishProperty('turbo_wash', (cycleFlags & FLAG_TURBO_WASH) !== 0 ? 'ON' : 'OFF')
@@ -546,12 +553,12 @@ export default class Device extends AABBDevice {
         this.publishProperty('stain_care', (opt2 & OPT2_STAIN_CARE) !== 0 ? 'ON' : 'OFF')
         this.publishProperty('soak', (opt2 & OPT2_SOAK) !== 0 ? 'ON' : 'OFF')
         this.publishProperty('remote_start', (rec[REMOTE_START_OFFSET] & REMOTE_START_ON) !== 0 ? 'ON' : 'OFF')
-        this.publishProperty('soil', SOIL.map(rec[SOIL_OFFSET]))
+        this.publishProperty('soil', isOff ? 'Not selected' : SOIL.map(rec[SOIL_OFFSET]))
         // 'No Spin' is a real user selection on this panel AND what the byte reads with the machine
         // off, so the two are indistinguishable from the value alone. Report the off case as unset,
         // the same way the times and the cycle options are.
         this.publishProperty('spin', isOff ? 'Not selected' : SPIN.map(rec[SPIN_OFFSET]))
-        this.publishProperty('temp', TEMP.map(rec[TEMP_OFFSET]))
+        this.publishProperty('temp', isOff ? 'Not selected' : TEMP.map(rec[TEMP_OFFSET]))
     }
 
     processAABB(buf: Buffer) {
