@@ -36,12 +36,14 @@ const DISPLAY_LIGHT_EEPROM_CHECKSUMS = new Map([
 
 export default class Device extends ACDevice {
     filter = new PrivFilter(this)
+    private autoDryRefresh?: ReturnType<typeof setTimeout>
 
     constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata) {
         super(HA, thinq, meta, { tempStep: 0.5 })
     }
 
     drop() {
+        clearTimeout(this.autoDryRefresh)
         this.filter.drop()
         super.drop()
     }
@@ -68,6 +70,41 @@ export default class Device extends ACDevice {
         const on = DISPLAY_LIGHT_EEPROM_CHECKSUMS.get(caps.eepromChecksum!)
         if (caps.has('display', T.DISPLAY_BRIGHTNESS_CONTROL | T.DISPLAY_RAC_88_CONTROL) && on !== undefined) {
             displayLight(this, config, on, 1 - on)
+        }
+
+        // Both S3-M18KL1MA and S3-M12JA2PA advertise AUTODRY and report 0/1.
+        // Only the former accepted writes in both directions (0x4d87/0x690409 ignored them).
+        if (
+            caps.eepromChecksum === 0x4ab3 &&
+            this.raw_clip_state[T.CAPS_FIRMWARE_VERSION] === 0x690457 &&
+            config.components.autodry?.platform === 'binary_sensor' &&
+            !config.components.autodrysetting &&
+            [0, 1].includes(this.raw_clip_state[T.AUTODRY])
+        ) {
+            // Keep the existing diagnostic entity and use its reports as switch feedback.
+            const setting = {
+                platform: 'switch',
+                unique_id: '$deviceid-autodrysetting',
+                name: 'Auto dry setting',
+                icon: 'mdi:hair-dryer',
+                entity_category: 'config',
+                state_topic: '$this/autodry-',
+            }
+            config.components.autodrysetting = setting
+            this.addField(config, {
+                comp: 'autodrysetting',
+                name: '',
+                readable: false,
+                write_xform: (val) => (val === 'ON' ? 1 : val === 'OFF' ? 0 : undefined),
+                write_callback: (v) => {
+                    // A write does not reliably trigger a notification. Read the setting back
+                    // without changing the cached state before the reply.
+                    this.send([1, 1, 2, 1, 1], [{ t: T.AUTODRY, v }])
+                    clearTimeout(this.autoDryRefresh)
+                    this.autoDryRefresh = setTimeout(() => this.query(), 3000)
+                    return false
+                },
+            })
         }
 
         this.filter.addEntities(config)
