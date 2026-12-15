@@ -20,6 +20,9 @@ const STATUS_REQUEST = 'F0ED1121010000001800'
 const PHASE_OFFSET = 2
 const PHASE_PAUSED = 0x02
 const PHASE_DELAYED = 0x09
+// Detecting, Soaking, Washing, Rinsing, Spinning. A Start sent in one of these phases is not ignored: on
+// sw 2.10.112 it cancelled the running cycle and left the washer in Standby with the course still selected.
+const RUNNING_PHASES = new Set([0x03, 0x04, 0x05, 0x06, 0x07])
 // The phase before the current one; while Paused it tells a paused Delay Wash from a paused cycle.
 const PRE_PHASE_OFFSET = 21
 // The LG app resumes a paused Delay Wash with FF FF in the delay fields: the washer keeps counting down
@@ -708,6 +711,7 @@ export default class Device extends AABBDevice {
 
         const rec = this.lastRecord
         if (prop !== 'start' || !rec) return
+        if (RUNNING_PHASES.has(rec[PHASE_OFFSET])) return
 
         // Apply each option to the latest record rather than caching the whole bitfield when the
         // switch is changed. Other bits can change independently while a selection is pending.

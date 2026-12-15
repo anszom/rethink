@@ -282,6 +282,14 @@ function feed(frames: Buffer[]) {
     return ha.devices[DEVICE_ID].properties
 }
 
+// Several tests rebuild a captured Start from the settings in a running cycle's record. The driver ignores
+// Start while a cycle runs (on sw 2.10.112 one cancelled it), so those tests treat the record as Standby.
+function asIfStandby(dev: unknown) {
+    const d = dev as { lastRecord?: Buffer }
+    d.lastRecord = Buffer.from(d.lastRecord!)
+    d.lastRecord[2] = 0x01
+}
+
 describe(MODEL_ID, () => {
     test('the bridge requests a snapshot on connect and decodes the captured reply', () => {
         const ha = new MockHAConnection()
@@ -549,6 +557,7 @@ describe(MODEL_ID, () => {
 
         assert.deepEqual(thinq.outbox, [])
         assert.equal(ha.devices[DEVICE_ID].properties.course, 'Deep Wash')
+        asIfStandby(bridge.haDevices.get(DEVICE_ID))
         ha.setProperty(DEVICE_ID, 'start', 'command', 'PRESS')
         assert.deepEqual(thinq.outbox, [START_COMMAND])
     })
@@ -590,6 +599,7 @@ describe(MODEL_ID, () => {
         // Re-selecting ON preserves the reported two-rinse selection, converting status 4 to command 2.
         thinq.resetRecorder()
         dev.setProperty('set_extra_rinse', 'ON')
+        asIfStandby(dev)
         dev.setProperty('start', 'PRESS')
         assert.equal(thinq.outbox[0][8], 2)
     })
@@ -648,6 +658,7 @@ describe(MODEL_ID, () => {
         dev.setProperty('set_extra_rinse', 'OFF')
         // An otherwise unexplained 0x04 bit appears in the options after these choices were made.
         thinq.emit('data', WASHING)
+        asIfStandby(dev)
         dev.setProperty('start', 'PRESS')
         const off = thinq.outbox[0].subarray(2, -2)
         assert.equal(off[6], 0, 'Extra Rinse selection cleared')
@@ -656,6 +667,7 @@ describe(MODEL_ID, () => {
 
         thinq.resetRecorder()
         thinq.emit('data', STATUS_REPLY)
+        asIfStandby(dev)
         dev.setProperty('set_extra_rinse', 'ON')
         dev.setProperty('start', 'PRESS')
         const on = thinq.outbox[0].subarray(2, -2)
@@ -1171,6 +1183,7 @@ describe(MODEL_ID, () => {
         dev.setProperty('set_deep_fill_max', 'invalid')
         assert.equal(ha.devices[DEVICE_ID].properties.deep_fill_max, 'OFF')
         assert.equal(thinq.outbox.length, 0)
+        asIfStandby(dev)
         dev.setProperty('start', 'PRESS')
         assert.deepEqual(thinq.outbox, [MAX_FILL_START_COMMAND])
         thinq.emit('data', MAX_FILL_ARMED)
@@ -1228,6 +1241,7 @@ describe(MODEL_ID, () => {
         assert.equal(p.set_cold_wash, 'OFF', 'submitted choice resets until confirmed')
         thinq.emit('data', COLD_WASH_STARTED)
         dev.setProperty('set_cold_wash', 'OFF')
+        asIfStandby(dev)
         thinq.resetRecorder()
         dev.setProperty('start', 'PRESS')
         const withoutColdWash = Buffer.from(COLD_WASH_COMMAND.subarray(2, -2))
@@ -1387,6 +1401,18 @@ describe(MODEL_ID, () => {
             dev.setProperty('start', 'PRESS')
             assert.deepEqual([...thinq.outbox[0].subarray(13, 15)], [0x03, 0x00])
         })
+    })
+
+    test('Start is ignored while a cycle is running', () => {
+        // sw 2.10.112: a Start during Detecting cancelled the cycle (Detecting -> Standby).
+        const DETECTING = buf(
+            'AA4020EC001B030039003901000303040000000040000000000200000064000000001B03003900390100030304000000004400000000020000006400000029BB',
+        )
+        const { thinq, dev } = makeDevice()
+        thinq.emit('data', DETECTING)
+        thinq.outbox = []
+        dev.setProperty('start', 'PRESS')
+        assert.equal(thinq.outbox.length, 0)
     })
 
     test('Heavy Duty dialled: 04 35 = 1:37, the estimate the panel displays', () => {
