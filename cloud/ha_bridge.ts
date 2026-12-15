@@ -158,6 +158,7 @@ const t2deviceTypes: Record<string, T2Factory> = {
     'F_V3_Y___W.B_2QEUK': F_V8_Y___W_B_2QEUK, // LG F82AV35WHS front-load washer (EU), status/course/spin/temp/energy/remaining_time all decode correctly against a real unit
     'F_VA_F___W.B__QEUK': F_V__F___W_B_1QEUK, // FV1413H2BA front-load washer SoftAP model (deviceType 201)
     'F_V__F___W.B__QEUK': F_V__F___W_B__QEUK, // LG CV9011EC4 washer/dryer
+    'Y_V8_F___W.B32QEUK': Y_V8_F___W_B_2QEUK, // LG W4WR70E61 washer/dryer, same 0x20 envelope with 39-byte EB status record
     RC90V9_WW: RC90U2_WW, // LG RC91V9EV2Q heat pump dryer, same records
     D2211: D0211, // LG XD3A25MB dishwasher (deviceType 204), same 0x18-byte records, checked against bridged LG cloud state
     D2201, // LG XD3A15MB dishwasher (deviceType 204): D0211 records plus the Settings screen
