@@ -27,6 +27,7 @@ import WMHES1738 from './devices/WMHES1738'
 import WMVEL2137 from './devices/WMVEL2137'
 import WMVEF1337F from './devices/WMVEF1337F'
 import WLSI_633_ from './devices/WLSI_633_'
+import WLSGL6335F from './devices/WLSGL6335F'
 import Dev_2REFT1DIC4P_U from './devices/2REFT1DIC4P_U'
 import Y_V8_Y___W_B32QEUK from './devices/Y_V8_Y___W.B32QEUK'
 import Y_V8_Y___W_B_2QEUK from './devices/Y_V8_Y___W.B_2QEUK'
@@ -109,6 +110,7 @@ const t2deviceTypes: Record<string, T2Factory> = {
     WMVEL2137,
     WMVEF1337F, // LG over-the-range microwave/hood: WMVEL2137's protocol with 53-byte status records
     WLSI_633_,
+    WLSGL6335F, // LG LSGL6335F gas slide-in range: WLSI_633_'s family, 75-byte record, clock sync
     N17, // LG LDNPQ445S dishwasher (BK7234 platform, reports the board id "N17")
     N02, // LG dishwasher (deviceType 204), same 0x32/EB/EC family as N17 with a richer settings screen
     'Y_V8_Y___W.B32QEUK': Y_V8_Y___W_B32QEUK,
