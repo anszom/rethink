@@ -206,7 +206,9 @@ export default class Device extends AABBDevice {
         return name
     }
 
-    formatCourse(value: number) {
+    // Declared as `string | undefined` (not the inferred COURSES union) so that models with a
+    // different course table can override it without a union-type conflict.
+    formatCourse(value: number): string | undefined {
         const name = COURSES.map(value)
         if (name === undefined) this.log('undecoded course', value.toString(16))
         return name

@@ -66,6 +66,7 @@ import WFV474PGV from './devices/WFV474PGV'
 import WLREL6323S from './devices/WLREL6323S'
 import D0211 from './devices/D0211'
 import D2201 from './devices/D2201'
+import D32011 from './devices/D32011'
 import { Device as T1Device } from './thinq1/device'
 import { Device as T2Device } from './thinq2/device'
 import { type Connection } from './homeassistant'
@@ -161,6 +162,7 @@ const t2deviceTypes: Record<string, T2Factory> = {
     RC90V9_WW: RC90U2_WW, // LG RC91V9EV2Q heat pump dryer, same records
     D2211: D0211, // LG XD3A25MB dishwasher (deviceType 204), same 0x18-byte records, checked against bridged LG cloud state
     D2201, // LG XD3A15MB dishwasher (deviceType 204): D0211 records plus the Settings screen
+    D32011, // LG ADFD5448AT dishwasher (deviceType 204, US built-under, non-steam): D0211 records, D30-style Ready-state gating, plus the Settings screen
     RC90V9_AUS: RC90U2_WW, // LG DVH9-09B heat pump dryer (AU), same records, checked against bridged LG cloud state
     RH90V9_WW, // LG RC10V9AV2W heat pump dryer, RC90U2_WW's records with two more courses
     F3P2CYUBW__: F3P2CYUBE__, // LG WM3850HVA front-load washer, same 44-byte record, no TurboWash; checked against the panel
