@@ -1,5 +1,6 @@
 import POT_056905_WW from './devices/POT_056905_WW'
 import WTDN3 from './devices/WTDN3'
+import HWWA9X3C_F2U from './devices/HWWA9X3C_F2U'
 import H11 from './devices/H11'
 import N17 from './devices/N17'
 import N02 from './devices/N02'
@@ -84,6 +85,7 @@ const t1deviceTypes: Record<string, T1Factory> = {
 }
 
 const t2deviceTypes: Record<string, T2Factory> = {
+    HWWA9X3C_F2U,
     POT_056905_WW,
     RAC_056905_WW,
     DUCT_626301_WW,

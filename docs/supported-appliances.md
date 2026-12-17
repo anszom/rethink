@@ -134,6 +134,12 @@ the second one is the model it is sold as.
 | ST_B_E4H01Y_APL | S5BBP     | 👍 mostly working |
 | S5MPC           | S5MPC     | 👍 mostly working |
 
+## Stick vacuums
+
+| ThinQ model  | Appliance                       | Support                                                                                                                                                                                              |
+| ------------ | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| HWWA9X3C_F2U | A9X 3.0 (2025), LG stick vacuum | 🫤 twelve configuration settings, operating status, cleaning mode, remaining runtime, nozzle, Auto Stop & Go pause, battery percentage, sub battery level, last cleaning duration, and dust emptying |
+
 ## Water purifiers
 
 | ThinQ model     | Appliance               | Support                |
