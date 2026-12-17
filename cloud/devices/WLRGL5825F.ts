@@ -74,6 +74,20 @@ const ACTIVE_QUERY_INTERVAL = 30 * 1000
 // Later reports of a running timer can disagree with the first by a second or so; don't move the finish time for that.
 const TIMER_TOLERANCE = 5 * 1000
 
+// Preference write: one command carries the app's whole Preference screen, with 0x80 marking what to leave alone.
+// Same layout as WFV474PGV, except that this range's app always sends 0 for the temperature adjustment (byte 5)
+// while leaving its unit (byte 4) untouched. None of these settings are reported back.
+const PREFERENCE_COMMAND = [0xf0, 0x43, 0x21, 0x0e]
+const PREFERENCE_NO_CHANGE = [0x80, 0x80, 0x80, 0x80, 0x80, 0x00, 0x80, 0x80, 0x80, 0x80, 0x80, 0xff, 0x80]
+const CLOCK_HOURS = 0
+const CLOCK_MINUTES = 1
+const CLOCK_12_HOUR = 2
+const AUTO_CONVERSION = 3
+const PREHEAT_ALARM_LIGHT = 7
+const BEEPER_VOLUME = 8
+const ON_OFF = Enum.of({ ON: 1, OFF: 0 })
+const BEEPER_VOLUMES = Enum.of({ High: 2, Low: 1, Mute: 0 })
+
 type TemperatureUnit = '°F' | '°C'
 
 export default class Device extends AABBDevice {
@@ -159,6 +173,50 @@ export default class Device extends AABBDevice {
                         state_topic: '$this/timer_finish',
                         name: 'Timer Finish',
                     },
+                    clock_sync_12h: {
+                        platform: 'button',
+                        entity_category: 'config',
+                        icon: 'mdi:clock-check-outline',
+                        unique_id: '$deviceid-clock_sync_12h',
+                        command_topic: '$this/clock_sync_12h/set',
+                        name: 'Sync Clock (12-hour)',
+                    },
+                    clock_sync_24h: {
+                        platform: 'button',
+                        entity_category: 'config',
+                        icon: 'mdi:clock-check-outline',
+                        unique_id: '$deviceid-clock_sync_24h',
+                        command_topic: '$this/clock_sync_24h/set',
+                        name: 'Sync Clock (24-hour)',
+                    },
+                    beeper_volume: {
+                        platform: 'select',
+                        entity_category: 'config',
+                        icon: 'mdi:volume-high',
+                        unique_id: '$deviceid-beeper_volume',
+                        command_topic: '$this/beeper_volume/set',
+                        optimistic: true,
+                        name: 'Beeper Volume',
+                        options: BEEPER_VOLUMES.options,
+                    },
+                    preheat_alarm_light: {
+                        platform: 'switch',
+                        entity_category: 'config',
+                        icon: 'mdi:lightbulb-on-outline',
+                        unique_id: '$deviceid-preheat_alarm_light',
+                        command_topic: '$this/preheat_alarm_light/set',
+                        optimistic: true,
+                        name: 'Preheating Alarm Light',
+                    },
+                    auto_conversion: {
+                        platform: 'switch',
+                        entity_category: 'config',
+                        icon: 'mdi:thermometer-auto',
+                        unique_id: '$deviceid-auto_conversion',
+                        command_topic: '$this/auto_conversion/set',
+                        optimistic: true,
+                        name: 'Auto Conversion',
+                    },
                 },
             }),
         )
@@ -235,6 +293,38 @@ export default class Device extends AABBDevice {
     // Zero is the range declining to report rather than a reading.
     formatTemperature(raw: number) {
         return raw & TEMPERATURE_MASK || undefined
+    }
+
+    setProperty(prop: string, mqttValue: string) {
+        const now = new Date()
+        switch (prop) {
+            case 'clock_sync_12h':
+                return this.sendClock(now.getHours(), now.getMinutes(), true)
+            case 'clock_sync_24h':
+                return this.sendClock(now.getHours(), now.getMinutes(), false)
+            case 'beeper_volume':
+                return this.sendPreference(BEEPER_VOLUME, BEEPER_VOLUMES.unmap(mqttValue))
+            case 'preheat_alarm_light':
+                return this.sendPreference(PREHEAT_ALARM_LIGHT, ON_OFF.unmap(mqttValue))
+            case 'auto_conversion':
+                return this.sendPreference(AUTO_CONVERSION, ON_OFF.unmap(mqttValue))
+        }
+    }
+
+    sendClock(hours: number, minutes: number, twelveHour: boolean) {
+        const payload = [...PREFERENCE_NO_CHANGE]
+        payload[CLOCK_HOURS] = twelveHour ? hours % 12 || 12 : hours
+        payload[CLOCK_MINUTES] = minutes
+        payload[CLOCK_12_HOUR] = twelveHour ? 1 : 0
+        this.send(Buffer.from([...PREFERENCE_COMMAND, ...payload]))
+    }
+
+    sendPreference(index: number, value: number | undefined) {
+        if (value === undefined) return
+
+        const payload = [...PREFERENCE_NO_CHANGE]
+        payload[index] = value
+        this.send(Buffer.from([...PREFERENCE_COMMAND, ...payload]))
     }
 
     formatEnum(table: ReturnType<typeof Enum.of>, value: number) {
