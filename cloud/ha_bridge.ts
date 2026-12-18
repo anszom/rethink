@@ -5,6 +5,7 @@ import N17 from './devices/N17'
 import N02 from './devices/N02'
 import D30 from './devices/D30'
 import WTWN3 from './devices/WTWN3'
+import F3L2CYV5W_WIFI from './devices/F3L2CYV5W_WIFI'
 import RAC_056905_WW from './devices/RAC_056905_WW'
 import DUCT_626301_WW from './devices/DUCT_626301_WW'
 import RAC_056905_WW_T1 from './devices/RAC_056905_WW_T1'
@@ -81,6 +82,7 @@ const t1deviceTypes: Record<string, T1Factory> = {
     RAC_056905_WW: RAC_056905_WW_T1, // QCA4002 module, 2.6.7_RTOS_3K firmware: same model id as the TLV variant, but registers over ThinQ1 (issue #70)
     WTWN3, // LG F4J7TN1W front-load washer (ThinQ1, QCA4002 module)
     WTWN3H: WTWN3, // LG F4J7VY2WD front-load washer, sibling of the F4J7TN1W above: same QCA4002 module and QC_Modem_1.2.80 firmware
+    F3L2CYV5W_WIFI, // LG WM3700HWA front-load washer
 }
 
 const t2deviceTypes: Record<string, T2Factory> = {
