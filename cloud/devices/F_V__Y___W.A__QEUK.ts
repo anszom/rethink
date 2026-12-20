@@ -173,7 +173,7 @@ export default class Device extends AABBDevice {
         this.publishProperty('temp', TEMPERATURES.map(rec[11]))
         this.publishProperty('remaining_time', powered ? rec[3] * 60 + rec[4] : 0)
         this.publishProperty('initial_time', powered ? rec[5] * 60 + rec[6] : 0)
-        this.publishProperty('steam', powered && (rec[16] & 0x80) ? 'ON' : 'OFF')
+        this.publishProperty('steam', powered && rec[16] & 0x80 ? 'ON' : 'OFF')
         this.publishProperty('tub_clean_count', rec[23])
     }
 }
