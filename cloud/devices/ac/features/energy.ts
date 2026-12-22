@@ -41,8 +41,9 @@ export function energy(dev: ACDevice, config: DeviceDiscovery) {
                 },
                 read_xform: (raw) => (aiPlus && aiPlusOn() ? AI_PLUS : ENERGY_LIMITS.map(raw)),
             },
-            // AI Plus is not known to survive a re-send at power-up
-            (val) => val !== AI_PLUS,
+            // AI Plus is not known to survive a re-send at power-up. Off is not re-sent: the unit comes
+            // back with no limit (seen on DualCool), and each re-send beeps
+            (val) => val !== AI_PLUS && val !== 'off',
             coolOnly,
         )
         if (aiPlus)
@@ -65,7 +66,7 @@ export function energy(dev: ACDevice, config: DeviceDiscovery) {
             config,
             'energylimit',
             'Energy Control: limits the power input to 80, 60 or 40 % of the rated input, which also reduces ' +
-                'cooling capacity. The choice is re-applied whenever the AC is back in Cooling.' +
+                'cooling capacity. A limit is re-applied whenever the AC is back in Cooling.' +
                 (aiPlus
                     ? ' AI Plus: starting it sets 24 °C and turns the swing and the energy limit off. It is not ' +
                       're-applied.'
