@@ -116,14 +116,16 @@ export class PrivFilter {
     }
 
     publish() {
-        const changedDate =
-            Math.floor(this.changedDate / 10000)
-                .toString()
-                .padStart(4, '0') +
-            '-' +
-            (Math.floor(this.changedDate / 100) % 100).toString().padStart(2, '0') +
-            '-' +
-            (this.changedDate % 100).toString().padStart(2, '0')
+        // 0 until the first reset
+        const changedDate = this.changedDate
+            ? Math.floor(this.changedDate / 10000)
+                  .toString()
+                  .padStart(4, '0') +
+              '-' +
+              (Math.floor(this.changedDate / 100) % 100).toString().padStart(2, '0') +
+              '-' +
+              (this.changedDate % 100).toString().padStart(2, '0')
+            : undefined
 
         this.dev.publishProperty('filterused', this.usedTime)
         this.dev.publishProperty('filterlife', this.lifeTime)

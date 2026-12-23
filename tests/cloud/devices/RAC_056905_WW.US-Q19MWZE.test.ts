@@ -21,6 +21,8 @@ const QUERY_RESPONSE_HEX =
     '870087C08F808940E880594088408A10188A50768A80ACE0021A59C05A005A7001050A5F406D4168816901D440F2700A50008200D5' +
     '40D580D5D03CD61020C900CAD05ACB10AFCB40CB9012CBC0CC105ECC4DCC909F8B40E800BF6003FFBFC0BFA003E6C000BE40BE801B' +
     '00BEC0C340C0C0C380CCC8CD08CD4890004B414BC14CC16002'
+// Filter data: used 0 h, lifetime 720 h, reset date 0
+const FILTER_NEVER_RESET_HEX = '02FF0400000087FD03010D0200000000D0020000000000003920'
 
 // Writes, each one accepted by the unit
 const WRITE_VIRAAT_ON_HEX = '0101040000006502010102C8C4A40A' // 0x323=4: 18 °C, fan 6, vertical swing on
@@ -178,6 +180,23 @@ describe('RAC_056905_WW US-Q19MWZE (fw 0x885631)', () => {
         thinq.resetRecorder()
         thinq.emit('data', notify([0x1f7, 1]))
         assert.ok(!sentTLVs(thinq).some((tlvs) => tlvs.some(([t]) => t === 0x23e || t === 0x20d)))
+
+        dev.drop()
+    })
+
+    test('the last filter reset is unknown on a unit that never had one', (t) => {
+        enableMockTimers(t)
+        const ha = new MockHAConnection()
+        const thinq = new MockThinq2Device(DEVICE_ID, META)
+        const dev = new DUT(ha.asConnection(), thinq, META)
+
+        thinq.emit('data', buf(CAPS_RESPONSE_HEX))
+        thinq.emit('data', buf(QUERY_RESPONSE_HEX))
+        tickMockTimers(t, 1000) // the filter probe goes out
+        thinq.emit('data', buf(FILTER_NEVER_RESET_HEX))
+
+        assert.equal(ha.getProperty(DEVICE_ID, 'filterlife', 'state'), 720)
+        assert.equal(ha.getProperty(DEVICE_ID, 'changeddate', 'state'), 'None')
 
         dev.drop()
     })
