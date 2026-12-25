@@ -1,7 +1,7 @@
 // On/off comfort functions the unit only accepts in some modes, and ends itself on a mode change: AI
 // Air, Soft Air, Low heating. Not remembered.
 import type ACDevice from '../ac_device'
-import type { DeviceDiscovery } from '@/cloud/homeassistant'
+import type { ClimateComponent, DeviceDiscovery } from '@/cloud/homeassistant'
 import { OP_MODES } from '../enums'
 import { ON_OFF } from '../tlv_entities'
 import * as T from '../tags'
@@ -61,6 +61,9 @@ export function comfort(dev: ACDevice, config: DeviceDiscovery) {
     // racMode AC_MAIN_LH_TITLE_W: wMode.lowHeating
     if (caps.has('racMode', T.RAC_MODE_LOW_HEATING)) {
         const heatOnly = dev.runningIn('AC on, in Heating', [HEAT])
+        const climate = config['components']['climate'] as ClimateComponent
+        climate.preset_modes = [...(climate.preset_modes ?? []), 'low_heating']
+
         dev.modeGate.addField(
             config,
             T.LOW_HEATING,
@@ -77,5 +80,46 @@ export function comfort(dev: ACDevice, config: DeviceDiscovery) {
                 'Changing the temperature, fan speed or mode cancels it.',
             heatOnly.text,
         )
+
+        dev.addField(config, {
+            name: 'preset_mode',
+            comp: 'climate',
+            write_xform: (val) => (val === 'low_heating' ? 1 : 0),
+            write_callback: (raw) => {
+                if (raw === 1) {
+                    if (dev.getPowerTLV() !== 1 || dev.getModeTLV() !== HEAT) dev.writeMode(HEAT)
+                    if (dev.raw_clip_state[T.LOW_HEATING] !== 1) dev.setProperty('lowheating-', 'ON')
+                } else if (dev.raw_clip_state[T.LOW_HEATING] === 1) {
+                    dev.setProperty('lowheating-', 'OFF')
+                }
+                return false
+            },
+        })
+
+        const lowHeatingActive = () =>
+            dev.getPowerTLV() === 1 && dev.getModeTLV() === HEAT && dev.raw_clip_state[T.LOW_HEATING] === 1
+
+        const lowHeat = dev.fields_by_id[T.LOW_HEATING]
+        const lowHeatRead = lowHeat.read_xform!
+        lowHeat.read_xform = (raw) => {
+            const val = lowHeatRead(raw)
+            dev.publishProperty('climate-preset_mode', lowHeatingActive() ? 'low_heating' : 'none')
+            return val
+        }
+
+        const mode = dev.fields_by_id[T.OP_MODE]
+        const modeRead = mode.read_xform!
+        mode.read_xform = (raw) => {
+            const val = modeRead(raw)
+            if (val !== 'heat' && dev.raw_clip_state[T.LOW_HEATING] === 1)
+                dev.publishProperty('climate-preset_mode', 'none')
+            return val
+        }
+
+        const temp = dev.fields_by_id[T.TEMP_TARGET]
+        const tempRead = temp.read_xform!
+        const tempWrite = temp.write_xform!
+        temp.read_xform = (raw) => (lowHeatingActive() ? 'None' : tempRead(raw))
+        temp.write_xform = (val) => (lowHeatingActive() ? null : tempWrite(val))
     }
 }

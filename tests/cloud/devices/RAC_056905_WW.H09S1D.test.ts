@@ -92,6 +92,7 @@ describe('RAC_056905_WW H09S1D (fw 0x55703)', () => {
         assert.equal(components.climate.min_temp, 16) // heat low limit 0x2e3
         assert.equal(components.climate.max_temp, 30)
         assert.equal(components.climate.current_humidity_topic, '$this/climate-current_humidity')
+        assert.deepEqual(components.climate.preset_modes, ['low_heating'])
         assert.equal(components.humidity.device_class, 'humidity')
 
         assert.equal(components.energylimit.platform, 'select')
@@ -228,6 +229,41 @@ describe('RAC_056905_WW H09S1D (fw 0x55703)', () => {
 
         ha.setProperty(DEVICE_ID, 'lowheating', 'command', 'ON')
         assert.ok(sent(thinq).includes(WRITE_LOWHEAT_ON_HEX))
+
+        dev.drop()
+    })
+
+    test('low heating preset enters heat, syncs, and suppresses temperature', (t) => {
+        const { ha, thinq, dev } = buildReadyDevice(t, H09S1D_CAPS_RESPONSE_HEX, H09S1D_QUERY_RESPONSE_HEX)
+        const get = (topic: string) => ha.getProperty(DEVICE_ID, 'climate', topic)
+        const sentTLVs = () =>
+            thinq.outbox.map((b) => TLV.parse(b.subarray(11, b.length - 2)).map(({ t, v }) => [t, v]))
+
+        thinq.emit('data', notify([0x1f7, 0], [0x1f9, 0], [0x22d, 0]))
+        assert.equal(get('preset_mode_state'), 'none')
+
+        thinq.resetRecorder()
+        ha.setProperty(DEVICE_ID, 'climate', 'preset_mode_command', 'low_heating')
+        assert.equal(sentTLVs().length, 2)
+        assert.ok(sentTLVs()[0].some(([t, v]) => t === 0x1f9 && v === 4))
+        assert.ok(sentTLVs()[1].some(([t, v]) => t === 0x22d && v === 1))
+
+        thinq.emit('data', notify([0x1f7, 1], [0x1f9, 4], [0x22d, 1], [0x1fe, 40]))
+        assert.equal(get('preset_mode_state'), 'low_heating')
+        assert.equal(ha.getProperty(DEVICE_ID, 'lowheating', 'state'), 'ON')
+        assert.equal(get('temperature_state'), 'None')
+
+        thinq.resetRecorder()
+        ha.setProperty(DEVICE_ID, 'climate', 'temperature_command', '22')
+        assert.deepEqual(sent(thinq), [], 'temperature is not written during LH')
+
+        ha.setProperty(DEVICE_ID, 'climate', 'preset_mode_command', 'none')
+        assert.ok(sentTLVs().some((tlvs) => tlvs.some(([t, v]) => t === 0x22d && v === 0)))
+
+        thinq.emit('data', notify([0x22d, 0]))
+        assert.equal(get('preset_mode_state'), 'none')
+        thinq.emit('data', notify([0x1fe, 40]))
+        assert.equal(get('temperature_state'), 20)
 
         dev.drop()
     })
@@ -389,6 +425,7 @@ describe('RAC_056905_WW DC12RT (fw 0x690409)', () => {
         assert.equal(components.climate.max_temp, 30)
         assert.equal(components.energysave?.platform, 'switch')
         assert.equal(components.autodry?.platform, 'binary_sensor')
+        assert.equal(components.climate.preset_modes, undefined)
         assert.equal(components.sleeptimer.max, 7) // SLEEP_TIMER, no SLEEP_TIMER_12H
         assert.ok(components.starttimer)
 
