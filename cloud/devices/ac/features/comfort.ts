@@ -99,11 +99,21 @@ export function comfort(dev: ACDevice, config: DeviceDiscovery) {
         const lowHeatingActive = () =>
             dev.getPowerTLV() === 1 && dev.getModeTLV() === HEAT && dev.raw_clip_state[T.LOW_HEATING] === 1
 
+        const temp = dev.fields_by_id[T.TEMP_TARGET]
+        const tempRead = temp.read_xform!
+        const tempWrite = temp.write_xform!
+        temp.read_xform = (raw) => (lowHeatingActive() ? 'None' : tempRead(raw))
+        temp.write_xform = (val) => (lowHeatingActive() ? null : tempWrite(val))
+
         const lowHeat = dev.fields_by_id[T.LOW_HEATING]
         const lowHeatRead = lowHeat.read_xform!
         lowHeat.read_xform = (raw) => {
             const val = lowHeatRead(raw)
-            dev.publishProperty('climate-preset_mode', lowHeatingActive() ? 'low_heating' : 'none')
+            const active = lowHeatingActive()
+            dev.publishProperty('climate-preset_mode', active ? 'low_heating' : 'none')
+            const rawTemp = dev.raw_clip_state[T.TEMP_TARGET]
+            if (active) dev.publishProperty('climate-temperature', 'None')
+            else if (rawTemp != null) dev.publishProperty('climate-temperature', tempRead(rawTemp))
             return val
         }
 
@@ -115,11 +125,5 @@ export function comfort(dev: ACDevice, config: DeviceDiscovery) {
                 dev.publishProperty('climate-preset_mode', 'none')
             return val
         }
-
-        const temp = dev.fields_by_id[T.TEMP_TARGET]
-        const tempRead = temp.read_xform!
-        const tempWrite = temp.write_xform!
-        temp.read_xform = (raw) => (lowHeatingActive() ? 'None' : tempRead(raw))
-        temp.write_xform = (val) => (lowHeatingActive() ? null : tempWrite(val))
     }
 }

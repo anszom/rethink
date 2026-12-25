@@ -262,7 +262,6 @@ describe('RAC_056905_WW H09S1D (fw 0x55703)', () => {
 
         thinq.emit('data', notify([0x22d, 0]))
         assert.equal(get('preset_mode_state'), 'none')
-        thinq.emit('data', notify([0x1fe, 40]))
         assert.equal(get('temperature_state'), 20)
 
         dev.drop()
