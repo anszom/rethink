@@ -85,6 +85,60 @@ function buildReadyDevice(t: import('node:test').TestContext, capsHex: string, q
 
 const sent = (thinq: MockThinq2Device) => thinq.outbox.map((b) => hex(b))
 
+// S3-M18KL1MA, firmware 0x690457, EEPROM 0x4ab3. Captured while heating with Auto dry enabled.
+const LEGACY_CAPS =
+    '000004000000870201516EB001B05077B0A0017CB85024B8903CB8D020B9103CBAD024BB103CB0C1B103B307B280B34FB480D3C0' +
+    'B4C7B582B541B543B6A04AB3B6F0690457B701B740BC40BD00BD4FB5C0B61024B642B5C1B6102EB642B5C2B6102EB642B5C4B610' +
+    '28B642B5C5B6102EB642B5C6B6102CB6426778'
+const LEGACY_VALUES =
+    '000004000000870204547D7E447DC17E827F502D7F9028C85064C881C8C08340838183C1868086C0870087C18F80894088408A10' +
+    '138A50588A8F8CA001368CD04CACE00189CA00D540D580C900CAD0A71E9054CB40CB9012CBCFCC1035CC905B8B40BF40BFC0BFA0' +
+    '01F5C000BE50A6BE90A7CC50546241BED055C340C0C0C380CCC0CD00CD4090005E51'
+
+describe('RAC_056905_WW Auto dry without AIAUTODRY', () => {
+    test('S3-M18KL1MA sets 0/1 and waits for feedback on the original sensor topic', (t) => {
+        const { ha, thinq, dev, components } = buildReadyDevice(t, LEGACY_CAPS, LEGACY_VALUES)
+        const state = () => ha.getProperty(DEVICE_ID, 'autodrysetting', 'state')
+        assert.equal(components.autodrysetting.state_topic, components.autodry.state_topic)
+        assert.equal(state(), 'ON')
+        ha.setProperty(DEVICE_ID, 'autodrysetting', 'command', 'invalid')
+        assert.deepEqual(sent(thinq), [])
+        ha.setProperty(DEVICE_ID, 'autodrysetting', 'command', 'OFF')
+        assert.deepEqual(sent(thinq), [WRITE_AUTODRY_OFF_HEX])
+        assert.equal(state(), 'ON')
+        tickMockTimers(t, 3000)
+        assert.equal(sent(thinq)[1], '01010400000065020201027D425A6E')
+        thinq.emit('data', notify([0x20e, 0]))
+        assert.equal(state(), 'OFF')
+        thinq.resetRecorder()
+        ha.setProperty(DEVICE_ID, 'autodrysetting', 'command', 'ON')
+        assert.deepEqual(sent(thinq), ['010104000000650201010283816D5D'])
+        thinq.emit('data', buf(LEGACY_VALUES))
+        assert.equal(state(), 'ON')
+        dev.drop()
+        tickMockTimers(t, 3000)
+        assert.equal(thinq.outbox.length, 1)
+    })
+
+    test('S3-M18KL1MA keeps the setting on when the drying cycle ends', (t) => {
+        const { ha, thinq, dev } = buildReadyDevice(t, LEGACY_CAPS, LEGACY_VALUES)
+        // Notifications at power-off and at the end of the cycle, about 30 minutes apart.
+        thinq.emit('data', buf('000004000000870204BA147DC083818950648CA002CF8CD047BF6005C76240604C'))
+        assert.equal(ha.getProperty(DEVICE_ID, 'autodryremain', 'state'), 100)
+        thinq.emit('data', buf('0000040000008702044E0A83C08940BF600156BEC0CD0D'))
+        assert.equal(ha.getProperty(DEVICE_ID, 'autodryremain', 'state'), 0)
+        assert.equal(ha.getProperty(DEVICE_ID, 'autodrysetting', 'state'), 'ON')
+        dev.drop()
+    })
+
+    test('the same checksum on unverified firmware stays read-only', (t) => {
+        const { components, dev } = buildReadyDevice(t, withCaps(LEGACY_CAPS, { 0x2db: 0x690409 }), LEGACY_VALUES)
+        assert.equal(components.autodry.platform, 'binary_sensor')
+        assert.equal(components.autodrysetting, undefined)
+        dev.drop()
+    })
+})
+
 describe('RAC_056905_WW H09S1D (fw 0x55703)', () => {
     test('exposes the features advertised by the unit', (t) => {
         const { components, dev } = buildReadyDevice(t, H09S1D_CAPS_RESPONSE_HEX, H09S1D_QUERY_RESPONSE_HEX)
