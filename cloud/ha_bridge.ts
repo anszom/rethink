@@ -14,6 +14,7 @@ import Dev_2REF11EIDA__4 from './devices/2REF11EIDA__4'
 import Dev_2REF11EIDG__4 from './devices/2REF11EIDG__4'
 import Dev_2REF11EBIVPC4 from './devices/2REF11EBIVPC4'
 import Dev_2REFTBDII4P_U from './devices/2REFTBDII4P_U'
+import Dev_2REFTADBN3__U from './devices/2REFTADBN3__U'
 import Dev_2REF11EII__M2 from './devices/2REF11EII__M2'
 import Dev_2RES1VE61NFA2 from './devices/2RES1VE61NFA2'
 import Dev_2RES1VE61PFA2 from './devices/2RES1VE61PFA2'
@@ -95,6 +96,7 @@ const t2deviceTypes: Record<string, T2Factory> = {
     '2REF11EIDG__4': Dev_2REF11EIDG__4,
     '2REF11EBIVPC4': Dev_2REF11EBIVPC4,
     '2REFTBDII4P_U': Dev_2REFTBDII4P_U,
+    '2REFTADBN3__U': Dev_2REFTADBN3__U,
     '2REF11EII__M2': Dev_2REF11EII__M2,
     '2RES1VE61NFA2': Dev_2RES1VE61NFA2,
     '2RES1VE61PFA2': Dev_2RES1VE61PFA2,
