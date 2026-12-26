@@ -1,5 +1,6 @@
 import HADevice from './base'
 import AABBDevice from './aabb_device'
+import { txAck } from '../thinq2/clip'
 import type { Device as Thinq2Device } from '../thinq2/device'
 import { tombstone, type Connection } from '../homeassistant'
 import type { Metadata } from '../thinq'
@@ -354,7 +355,7 @@ export default class Device extends AABBDevice {
         if (buf.length === 4 && buf[1] === 0 && [0x24, 0x25, 0x26, 0x2a].includes(buf[2]) && buf[3] !== 0) {
             this.log(`Command ${buf[2].toString(16)} returned ${buf[3].toString(16)}`)
         }
-        if (ACK_TYPES.has(buf[1])) this.thinq.send_ack(AABBDevice.frame(Buffer.from([0xf0, 0, buf[1], 4])))
+        if (ACK_TYPES.has(buf[1])) this.stream.send(txAck(AABBDevice.frame(Buffer.from([0xf0, 0, buf[1], 4]))))
         // On this model D8 carries TCLCount, not the F_C sibling's door-lock state.
         // The cloud reports this value before the following EC snapshot arrives.
         if (buf.length === 3 && buf[1] === 0xd8) {
