@@ -16,20 +16,21 @@ the second one is the model it is sold as.
 
 ## Fridges
 
-| ThinQ model     | Appliance                                                    | Support                                                                                     |
-| --------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| 2REF11EIDA\_\_4 | LF28H8330S, Standard-Depth 4-Door French Door Refrigerator   | 🫤 preliminary support                                                                      |
-| 2REF11EIDG\_\_4 | LRFXC2606S / LRFXS3106S, 3-Door French Door Refrigerator     | 👍 setpoints, Ice Plus, Sabbath, Smart Learner, filters, water use                          |
-| 2RES1VE61NFA2   | GSJV70PZTE, Side by Side Refrigerator                        | 🫤 preliminary support                                                                      |
-| 2RES1VE61PFA2   | GC-L257SLP (two-door)                                        | 👍 setpoints, doors, Express Cool/Freeze, water filter, Smart Learner (read-only)           |
-| 2REB1GLVB1\_\_2 | GA-B509CMUM / GBB62PZ5CN1, Bottom Freezer Refrigerator       | 👍 setpoints, door, Express Cool/Freeze, Eco Friendly                                       |
-| 2REBGLUB_2P\_\_ | GBBSJ2CCEP, Bottom Freezer Refrigerator                      | 👍 setpoints, modes, door usage, energy                                                     |
-| 2RES1VE600FWC   | GSB470BASZ, American Style Side by Side Refrigerator         | 🫤 preliminary support                                                                      |
-| 2RES1VE61NFWA   | GSX961MCCZ, InstaView Door-in-Door Side by Side Refrigerator | 🫤 preliminary support                                                                      |
-| 2REF11EBIVPC4   | (model name unknown)                                         | 🫤 preliminary support: fridge/freezer temperature, door open, express freeze, Shabbat mode |
-| 2REFT1DIC4P_U   | GF-V700BSLC, InstaView Craft Ice French Door Refrigerator    | 🫤 preliminary support                                                                      |
-| 2REFTBDII4P_U   | GF-L500MBL                                                   | 🫤 preliminary support                                                                      |
-| 2REF11EII\_\_M2 | LMXS28626S, 4-Door French Door Refrigerator                  | 🫤 preliminary support                                                                      |
+| ThinQ model      | Appliance                                                    | Support                                                                                     |
+| ---------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| 2REF11EIDA\_\_4  | LF28H8330S, Standard-Depth 4-Door French Door Refrigerator   | 🫤 preliminary support                                                                      |
+| 2REF11EIDG\_\_4  | LRFXC2606S / LRFXS3106S, 3-Door French Door Refrigerator     | 👍 setpoints, Ice Plus, Sabbath, Smart Learner, filters, water use                          |
+| 2RES1VE61NFA2    | GSJV70PZTE, Side by Side Refrigerator                        | 🫤 preliminary support                                                                      |
+| 2RES1VE61PFA2    | GC-L257SLP (two-door)                                        | 👍 setpoints, doors, Express Cool/Freeze, water filter, Smart Learner (read-only)           |
+| 2REB1GLVB1\_\_2  | GA-B509CMUM / GBB62PZ5CN1, Bottom Freezer Refrigerator       | 👍 setpoints, door, Express Cool/Freeze, Eco Friendly                                       |
+| 2REBGLUB_2P\_\_  | GBBSJ2CCEP, Bottom Freezer Refrigerator                      | 👍 setpoints, modes, door usage, energy                                                     |
+| 2RES1VE600FWC    | GSB470BASZ, American Style Side by Side Refrigerator         | 🫤 preliminary support                                                                      |
+| 2RES1VE61NFWA    | GSX961MCCZ, InstaView Door-in-Door Side by Side Refrigerator | 🫤 preliminary support                                                                      |
+| 2REF11EBIVPC4    | (model name unknown)                                         | 🫤 preliminary support: fridge/freezer temperature, door open, express freeze, Shabbat mode |
+| 2REFT1DIC4P_U    | GF-V700BSLC, InstaView Craft Ice French Door Refrigerator    | 🫤 preliminary support                                                                      |
+| 2REFTBDII4P_U    | GF-L500MBL                                                   | 🫤 preliminary support                                                                      |
+| 2REF11EII\_\_M2  | LMXS28626S, 4-Door French Door Refrigerator                  | 🫤 preliminary support                                                                      |
+| 2REF11EID\_\_\_2 | LFXS26973S, French Door Refrigerator                         | 👍 setpoints, door (read-only)                                                              |
 
 ## Washing machines
 

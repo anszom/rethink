@@ -12,6 +12,7 @@ import CST_570004_WW from './devices/CST_570004_WW'
 import WIN_056905_WW from './devices/WIN_056905_WW'
 import Dev_2REF11EIDA__4 from './devices/2REF11EIDA__4'
 import Dev_2REF11EIDG__4 from './devices/2REF11EIDG__4'
+import Dev_2REF11EID___2 from './devices/2REF11EID___2'
 import Dev_2REF11EBIVPC4 from './devices/2REF11EBIVPC4'
 import Dev_2REFTBDII4P_U from './devices/2REFTBDII4P_U'
 import Dev_2REF11EII__M2 from './devices/2REF11EII__M2'
@@ -93,6 +94,7 @@ const t2deviceTypes: Record<string, T2Factory> = {
     D30,
     '2REF11EIDA__4': Dev_2REF11EIDA__4,
     '2REF11EIDG__4': Dev_2REF11EIDG__4,
+    '2REF11EID___2': Dev_2REF11EID___2,
     '2REF11EBIVPC4': Dev_2REF11EBIVPC4,
     '2REFTBDII4P_U': Dev_2REFTBDII4P_U,
     '2REF11EII__M2': Dev_2REF11EII__M2,
