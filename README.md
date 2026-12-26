@@ -34,6 +34,15 @@ A simple web interface is available on a user-defined port (default: 44401). The
 - monitoring their communications (with packet injection)
 - configuring the bridge mode
 
+## Security
+
+Rethink is designed for a trusted home network. Neither the appliance-facing ports nor the management interface
+requires a login, so a host that can reach them may be able to read the state of your appliances and send them commands.
+
+- Never expose these ports to the internet.
+- If you have untrusted devices on your network, use a firewall to limit the appliance-facing ports to your appliances.
+- Limit access to the management port to the machines you administer rethink from.
+
 ## Code
 
 The following code is currently available:
