@@ -69,4 +69,12 @@ export default class HADevice {
         this.publishCache.set(prop, value)
         this.HA.publishProperty(this.id, prop, value)
     }
+
+    // Publishes the config and all known values again: a broker that restarted may have lost the retained ones,
+    // and publishProperty() alone would not resend them until they change.
+    republish() {
+        if (!this.config) return
+        this.publishConfig()
+        for (const [prop, value] of this.publishCache) this.HA.publishProperty(this.id, prop, value)
+    }
 }
