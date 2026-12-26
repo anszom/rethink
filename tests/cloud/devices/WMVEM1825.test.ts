@@ -176,6 +176,34 @@ describe(MODEL_ID, () => {
         assert.equal(hex(thinq.outbox[0]), 'AA0EF043220400000101808046BB')
     })
 
+    test('commands that would not change the reported hood state are not sent', () => {
+        const { thinq, dev } = makeDevice()
+        thinq.emit('data', SAMPLE_INITIAL_OFF)
+        thinq.resetRecorder()
+        dev.setProperty('light_power', 'OFF')
+        dev.setProperty('fan_power', 'OFF')
+        dev.setProperty('fan_speed', '0')
+        assert.equal(thinq.outbox.length, 0)
+
+        thinq.emit('data', SAMPLE_LIGHT_LOW)
+        thinq.resetRecorder()
+        dev.setProperty('light_power', 'ON')
+        dev.setProperty('light_level', '1')
+        assert.equal(thinq.outbox.length, 0)
+    })
+
+    test('a brightness change followed by ON sends a single command', () => {
+        // HA's default on_command_type publishes light_level, then light_power ON.
+        const { thinq, dev } = makeDevice()
+        thinq.emit('data', SAMPLE_LIGHT_LOW)
+        thinq.resetRecorder()
+
+        dev.setProperty('light_level', '2')
+        dev.setProperty('light_power', 'ON')
+        assert.equal(thinq.outbox.length, 1)
+        assert.equal(hex(thinq.outbox[0]), 'AA0EF043220400000102808041BB')
+    })
+
     test('invalid numeric control values are ignored', () => {
         const { thinq, dev } = makeDevice()
         dev.setProperty('fan_speed', 'not-a-number')
