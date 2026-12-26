@@ -96,6 +96,7 @@ the second one is the model it is sold as.
 | D0211       | DB365TXS / DBC435TSL.AASQEIS, Built-in Dishwasher | 🫤 preliminary support, read-only |
 | D2201       | XD3A15MB, Dishwasher                              | 🫤 preliminary support            |
 | D2211       | XD3A25MB, Dishwasher                              | 🫤 preliminary support, read-only |
+| D32011      | ADFD5448AT, Built-in Dishwasher                   | 🫤 preliminary support            |
 | D30         | LDT54788D                                         | 👍 mostly working, read-only      |
 
 ## Dehumidifiers
