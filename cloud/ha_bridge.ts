@@ -10,6 +10,7 @@ import DUCT_626301_WW from './devices/DUCT_626301_WW'
 import RAC_056905_WW_T1 from './devices/RAC_056905_WW_T1'
 import CST_570004_WW from './devices/CST_570004_WW'
 import WIN_056905_WW from './devices/WIN_056905_WW'
+import PAC_910604_WW from './devices/PAC_910604_WW'
 import Dev_2REF11EIDA__4 from './devices/2REF11EIDA__4'
 import Dev_2REF11EIDG__4 from './devices/2REF11EIDG__4'
 import Dev_2REF11EBIVPC4 from './devices/2REF11EBIVPC4'
@@ -89,6 +90,7 @@ const t2deviceTypes: Record<string, T2Factory> = {
     DUCT_626301_WW,
     WIN_056905_WW,
     CST_570004_WW,
+    PAC_910604_WW,
     H11,
     D30,
     '2REF11EIDA__4': Dev_2REF11EIDA__4,
