@@ -20,6 +20,7 @@ the second one is the model it is sold as.
 | --------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
 | 2REF11EIDA\_\_4 | LF28H8330S, Standard-Depth 4-Door French Door Refrigerator   | 🫤 preliminary support                                                                      |
 | 2REF11EIDG\_\_4 | LRFXC2606S / LRFXS3106S, 3-Door French Door Refrigerator     | 👍 setpoints, Ice Plus, Sabbath, Smart Learner, filters, water use                          |
+| 2REF11EICT\_\_4 | LRYXC2606S, 3-Door French Door Refrigerator                  | 👍 setpoints, Ice Plus, Sabbath, Smart Learner, Craft Ice, filters, water use               |
 | 2RES1VE61NFA2   | GSJV70PZTE, Side by Side Refrigerator                        | 🫤 preliminary support                                                                      |
 | 2RES1VE61PFA2   | GC-L257SLP (two-door)                                        | 👍 setpoints, doors, Express Cool/Freeze, water filter, Smart Learner (read-only)           |
 | 2REB1GLVB1\_\_2 | GA-B509CMUM / GBB62PZ5CN1, Bottom Freezer Refrigerator       | 👍 setpoints, door, Express Cool/Freeze, Eco Friendly                                       |
