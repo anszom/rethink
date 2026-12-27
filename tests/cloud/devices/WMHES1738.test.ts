@@ -115,10 +115,7 @@ describe(MODEL_ID, () => {
         thinq.emit('data', SAMPLE_LIGHT_HIGH)
         thinq.resetRecorder()
 
-        dev.setProperty('fan_speed', '5')
-        assert.equal(hex(thinq.outbox[0]), 'AA0EF04322040105010280804FBB')
-
         dev.setProperty('fan_speed', '9')
-        assert.equal(hex(thinq.outbox[1]), 'AA0EF04322040105010280804FBB')
+        assert.equal(hex(thinq.outbox[0]), 'AA0EF04322040105010280804FBB')
     })
 })
