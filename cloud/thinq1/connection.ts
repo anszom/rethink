@@ -4,11 +4,13 @@ import { Duplex } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 
 import log from '@/util/logging'
-import { isAck, isAlive, Message, MessageBody } from './rti'
+import { isAck, isAlive, isSetting, Message, MessageBody } from './rti'
+import { PendingSettings, Setting } from './pending_settings'
 
 type ConnectionEvents = {
     init: (id: string) => void
     packet: (body: MessageBody) => void
+    sent: (body: MessageBody) => void
     close: () => void
     error: (error: Error) => void
 }
@@ -16,9 +18,17 @@ type ConnectionEvents = {
 // the device sends 'alive' packets every 60s
 const IDLE_TIMEOUT = 90 * 1000
 
+// up to 6 s observed
+const ACK_TIMEOUT = 10 * 1000
+
 export class Connection extends TypedEmitter<ConnectionEvents> {
     id: string | undefined
+    pending = new PendingSettings()
     private failed = false
+    private ready = false
+    private firstCmdWId: string | undefined
+    private readonly unacknowledged = new Map<string, Setting>()
+    private lastSetting = { CmdWId: '', at: 0 }
 
     constructor(readonly socket: Duplex) {
         super()
@@ -55,6 +65,8 @@ export class Connection extends TypedEmitter<ConnectionEvents> {
                 // Don't forward 'alive' packets for the same reason
                 if (typeof request?.Body === 'object' && !isAck(request.Body) && !isAlive(request.Body))
                     this.emit('packet', request.Body)
+
+                if (request?.Body) this.handleSettings(request.Body)
             } catch (err) {
                 this.fail(err)
             }
@@ -89,13 +101,49 @@ export class Connection extends TypedEmitter<ConnectionEvents> {
     }
 
     send(body: MessageBody) {
+        if (isSetting(body)) {
+            this.pending.add(body)
+            this.sendNextSetting()
+        } else this.transmit(body)
+    }
+
+    private transmit(body: MessageBody) {
+        const CmdWId = `n-${randomUUID()}`
+        this.firstCmdWId ??= CmdWId
+        this.emit('sent', body)
         this.json({
             Header: { 'x-lgedm-deviceId': this.id },
             Body: {
                 ...body,
-                CmdWId: `n-${randomUUID()}`,
+                CmdWId,
             },
         })
+        return CmdWId
+    }
+
+    private handleSettings({ CmdWId, Cmd }: MessageBody) {
+        // A status may still belong to the previous connection, so look for the answer to our own command.
+        // The first 'alive' comes later, it's for devices which don't answer.
+        if (isAlive({ Cmd }) || (CmdWId && CmdWId === this.firstCmdWId)) this.ready = true
+
+        const setting = CmdWId && this.unacknowledged.get(CmdWId)
+        if (setting) {
+            this.pending.remove(setting)
+            this.unacknowledged.delete(CmdWId)
+        }
+        this.sendNextSetting()
+    }
+
+    // An RAC_056905_WW stops responding for a while if it gets a setting before it has answered to anything.
+    // If it gets two at once, it acknowledges only the second one, and may ignore the first.
+    private sendNextSetting() {
+        if (!this.ready) return
+        const { CmdWId, at } = this.lastSetting
+        if (this.unacknowledged.has(CmdWId) && Date.now() - at < ACK_TIMEOUT) return
+        const setting = this.pending.next([...this.unacknowledged.values()])
+        if (!setting) return
+        this.lastSetting = { CmdWId: this.transmit(setting.body), at: Date.now() }
+        this.unacknowledged.set(this.lastSetting.CmdWId, setting)
     }
 
     destroy() {
