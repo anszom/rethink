@@ -13,6 +13,7 @@ the second one is the model it is sold as.
 | RAC_056905_WW (ThinQ1)       | WH09SKN-18, DualCool IDU (QCA4002)         | 👍 mostly working                                                                                                   |
 | CST_570004_WW                | ARNU36GTNA4 / ARNU18GTQA4 ceiling cassette | 👍 mostly working                                                                                                   |
 | DUCT_626301_WW               | LVN361HV4 / LUU360HHV, Ducted AC           | 👍 basic climate control                                                                                            |
+| PAC_910604_WW                | FQ18PADNQN, floor-standing air conditioner | 👍 mostly working                                                                                                   |
 
 ## Fridges
 
