@@ -146,8 +146,6 @@ export class Broker extends TypedEmitter<BrokerEvents> {
 
         mqtt.on('publish', (packet) => {
             this.publish(packet, client)
-
-            if (packet.qos > 0) mqtt.puback({ messageId: packet.messageId })
         })
 
         mqtt.on('connect', (packet) => this.emit('connect', packet, client))
