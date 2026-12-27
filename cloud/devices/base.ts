@@ -54,7 +54,7 @@ export default class HADevice {
         }
     }
 
-    setProperty(prop: string, mqttValue: string) {
+    setProperty(prop: string, mqttValue: string, _retained?: boolean) {
         throw new Error('To be overriden')
     }
 
