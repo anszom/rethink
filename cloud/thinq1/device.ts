@@ -6,6 +6,7 @@ import { Metadata } from '../thinq'
 import { Multiplexer } from './multiplexer'
 import { CommonDevice } from '../common'
 import { MessageBody } from './rti'
+import { PendingSettings } from './pending_settings'
 
 type ConWithExtra = Connection & {
     deviceObj?: Device
@@ -22,6 +23,7 @@ export class Device extends CommonDevice<MessageBody, MessageBody> {
         super(id, meta)
         con.deviceObj = this
         con.on('packet', (packet) => this.emit('rawPacket', packet))
+        con.on('sent', (body) => this.emit('sendRawPacket', body))
         con.on('error', console.log)
         con.on('close', () => {
             if (con.deviceObj === this) {
@@ -32,7 +34,6 @@ export class Device extends CommonDevice<MessageBody, MessageBody> {
     }
 
     sendRaw(body: MessageBody) {
-        this.emit('sendRawPacket', body)
         this.con.send(body)
     }
 
@@ -48,6 +49,7 @@ type DeviceAcceptorEvents = {
 
 export class DeviceAcceptor extends TypedEmitter<DeviceAcceptorEvents> {
     connectionsById: Record<string, Connection> = {}
+    private readonly pendingById = new Map<string, PendingSettings>()
     constructor() {
         super()
     }
@@ -69,6 +71,10 @@ export class DeviceAcceptor extends TypedEmitter<DeviceAcceptorEvents> {
             }
 
             this.connectionsById[deviceId] = con
+
+            const pending = this.pendingById.get(deviceId)
+            if (pending) con.pending = pending
+            else this.pendingById.set(deviceId, con.pending)
 
             con.on('close', () => {
                 if (this.connectionsById[deviceId] === con) {

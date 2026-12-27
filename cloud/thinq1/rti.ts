@@ -60,6 +60,12 @@ export function isMonStop(body: MessageBody) {
     return body.Cmd === 'Mon' && body.CmdOpt === 'Stop'
 }
 
+// Sets a single value, as opposed to triggering an action
+export function isSetting(body: MessageBody): body is MessageBody & { Value: object } {
+    if (body.Cmd !== 'Control' || body.CmdOpt !== 'Set' || typeof body.Value !== 'object') return false
+    return Object.keys(body.Value ?? {}).length === 1
+}
+
 export function isStatus(body: MessageBody) {
     return body.Cmd === undefined && body?.Format === 'B64' && typeof body.Data === 'string'
 }

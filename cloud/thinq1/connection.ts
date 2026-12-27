@@ -4,11 +4,13 @@ import { Duplex } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 
 import log from '@/util/logging'
-import { isAck, isAlive, Message, MessageBody } from './rti'
+import { isAck, isAlive, isSetting, Message, MessageBody } from './rti'
+import { PendingSettings } from './pending_settings'
 
 type ConnectionEvents = {
     init: (id: string) => void
     packet: (body: MessageBody) => void
+    sent: (body: MessageBody) => void
     close: () => void
     error: (error: Error) => void
 }
@@ -18,7 +20,9 @@ const IDLE_TIMEOUT = 90 * 1000
 
 export class Connection extends TypedEmitter<ConnectionEvents> {
     id: string | undefined
+    pending = new PendingSettings()
     private failed = false
+    private ready = false
 
     constructor(readonly socket: Duplex) {
         super()
@@ -49,12 +53,19 @@ export class Connection extends TypedEmitter<ConnectionEvents> {
                         Header: { 'x-lgedm-deviceId': id },
                         Body: { CmdWId: request?.Body?.CmdWId, ReturnCode: '0000' },
                     })
+                } else if (request.Body.CmdWId) {
+                    this.pending.acknowledged(request.Body.CmdWId)
                 }
 
                 // Don't forward acks downstream, we acknowledge both ends of the connection ourselves.
                 // Don't forward 'alive' packets for the same reason
                 if (typeof request?.Body === 'object' && !isAck(request.Body) && !isAlive(request.Body))
                     this.emit('packet', request.Body)
+
+                if (!this.ready && (request?.Body?.ReturnCode !== undefined || isAlive(request?.Body ?? {}))) {
+                    this.ready = true
+                    this.sendPending()
+                }
             } catch (err) {
                 this.fail(err)
             }
@@ -88,14 +99,29 @@ export class Connection extends TypedEmitter<ConnectionEvents> {
         this.socket.write(makeFrame(str))
     }
 
-    send(body: MessageBody) {
+    send(body: MessageBody, sentAt = Date.now()) {
+        const CmdWId = `n-${randomUUID()}`
+        this.pending.sent(CmdWId, body, sentAt)
+        // An RAC_056905_WW which gets a setting before it has answered to anything stops responding, and reconnects
+        // 20 seconds later. Keep it as pending until then.
+        if (!this.ready && isSetting(body)) return
+        this.emit('sent', body)
         this.json({
             Header: { 'x-lgedm-deviceId': this.id },
             Body: {
                 ...body,
-                CmdWId: `n-${randomUUID()}`,
+                CmdWId,
             },
         })
+    }
+
+    // Settings sent just before the previous connection died may have never reached the device,
+    // and the ones since then have been waiting for it to be ready
+    private sendPending() {
+        for (const { body, sentAt } of this.pending.take()) {
+            log('status', `device ${this.id} has not acknowledged ${JSON.stringify(body.Value)} yet, sending it now`)
+            this.send(body, sentAt)
+        }
     }
 
     destroy() {
