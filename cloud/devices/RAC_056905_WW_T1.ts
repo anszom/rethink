@@ -135,8 +135,9 @@ export default class Device extends T1Device {
                 if (mqttValue === 'off') return this.control('Operation', 0)
                 const mode = MODES.unmap(mqttValue)
                 if (mode === undefined) return
-                // OpMode alone is ignored while the unit is off
-                if (this.lastStatus?.Operation === '0') this.control('Operation', 1)
+                // OpMode alone is ignored while the unit is off. After a reconnect it takes a while (18 s observed)
+                // until the unit reports whether it is.
+                if (!this.lastStatus || this.lastStatus.Operation === '0') this.control('Operation', 1)
                 return this.control('OpMode', mode)
             }
             case 'temperature':

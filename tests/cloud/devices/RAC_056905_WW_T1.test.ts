@@ -225,6 +225,14 @@ describe(MODEL_ID + ' (ThinQ1)', () => {
         assert.deepEqual(thinq.sent, [CONTROL('Operation', '0')])
     })
 
+    test('mode change before the first status powers on as well', () => {
+        const { ha, thinq } = makeDevice()
+        thinq.emit('data', SAMPLE_PLACEHOLDER)
+        thinq.resetRecorder()
+        ha.setProperty(DEVICE_ID, 'climate', 'mode_command', 'cool')
+        assert.deepEqual(thinq.sent, [CONTROL('Operation', '1'), CONTROL('OpMode', '0')])
+    })
+
     test('zeroed placeholder pushes are dropped, not published', () => {
         const { ha, thinq } = makeDevice()
         thinq.emit('data', SAMPLE_PLACEHOLDER)
