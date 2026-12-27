@@ -110,7 +110,7 @@ export const SPINS = Enum.of({
 })
 
 export const DRYING_MODES = Enum.of({
-    Off: 0x0,
+    Off: [0x0, 0x1],
     Auto: 0x2,
     '00:30': 0x3,
     '01:00': 0x4,
