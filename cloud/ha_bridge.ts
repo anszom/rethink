@@ -172,7 +172,7 @@ class Bridge {
     haDevices = new Map<string, HADevice>()
     constructor(readonly HA: Connection) {
         HA.on('discovery', () => {
-            this.haDevices.forEach((ha) => ha.publishConfig())
+            this.haDevices.forEach((ha) => ha.republish())
         })
         HA.on('setProperty', (id: string, prop: string, value: string) => {
             const ha = this.haDevices.get(id)
