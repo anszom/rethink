@@ -116,6 +116,7 @@ test('a setting lost with the old connection is sent again on the new one', asyn
     first.device.sendRaw(setting('Operation', '0'))
 
     const second = await Appliance.connect()
+    while (second.appliance.settings.length < 2) await once(second.appliance.socket, 'data')
     await settle(second.appliance, second.device)
     assert.deepEqual(second.appliance.settings, [{ TempCfg: '26' }, { Operation: '0' }], 'only the last value of each')
 
@@ -135,19 +136,53 @@ test('settings wait until the device has answered', async () => {
     device.sendRaw(setting('Operation', '0'))
     device.sendRaw({ Cmd: 'Mon', CmdOpt: 'Start' })
     while (appliance.received.length === 0) await once(appliance.socket, 'data')
+
+    const leftover = once(device, 'rawPacket')
+    appliance.send({ CmdWId: 'from-the-old-connection', ReturnCode: '0000', Format: 'B64', Data: '' })
+    await leftover
+    device.sendRaw({ Cmd: 'Config' })
+    while (appliance.received.length < 2) await once(appliance.socket, 'data')
     assert.deepEqual(
         appliance.received.map((body) => body.Cmd),
-        ['Mon'],
+        ['Mon', 'Config'],
     )
 
     appliance.send({ CmdWId: appliance.received[0].CmdWId, ReturnCode: '0000' })
+    await settle(appliance, device)
+    assert.deepEqual(appliance.settings, [{ TempCfg: '26' }], 'one at a time')
+
+    const { CmdWId } = appliance.received.find((body) => body.Cmd === 'Control')!
+    appliance.send({ CmdWId, ReturnCode: '0000' })
     while (appliance.settings.length < 2) await once(appliance.socket, 'data')
     assert.deepEqual(appliance.settings, [{ TempCfg: '26' }, { Operation: '0' }])
     assert.deepEqual(
-        reported.map((body) => body.Value),
-        [undefined, { TempCfg: '26' }, { Operation: '0' }],
+        reported.filter((body) => body.Value).map((body) => body.Value),
+        [{ TempCfg: '26' }, { Operation: '0' }],
         'reported once, when really sent',
     )
+})
+
+test('a missing acknowledgement does not hold up the other settings', async (t) => {
+    let now = Date.now()
+    t.mock.method(Date, 'now', () => now)
+
+    const { appliance, device } = await Appliance.connect({ acks: false })
+    device.sendRaw(setting('TempCfg', '26'))
+    device.sendRaw(setting('Operation', '0'))
+    await settle(appliance, device)
+    assert.deepEqual(appliance.settings, [{ TempCfg: '26' }])
+
+    now += 20_000
+    await settle(appliance, device)
+    while (appliance.settings.length < 2) await once(appliance.socket, 'data')
+    assert.deepEqual(appliance.settings, [{ TempCfg: '26' }, { Operation: '0' }])
+
+    device.sendRaw(setting('Jet', '1'))
+    const { CmdWId } = appliance.received.filter((body) => body.Cmd === 'Control')[1]
+    appliance.send({ CmdWId, ReturnCode: '0000' })
+    await settle(appliance, device)
+    await settle(appliance, device)
+    assert.deepEqual(appliance.settings.slice(2), [{ Jet: '1' }], 'only the last one counts')
 })
 
 test('an acknowledged setting is not sent again', async () => {
