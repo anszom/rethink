@@ -33,6 +33,16 @@ export type Issuer = {
     subject: string
     publicKey: x509.PublicKey
     signingKey: webcrypto.CryptoKey
+    notAfter: Date
+}
+
+function issuedCertificateValidity(issuer: Issuer, days: number) {
+    const notBefore = new Date()
+    const notAfter = new Date(Math.min(notBefore.getTime() + days * DAY_MS, issuer.notAfter.getTime()))
+    if (!Number.isFinite(days) || days <= 0 || issuer.notAfter <= notBefore || notAfter <= notBefore) {
+        throw new Error('Cannot issue a certificate with an expired CA or invalid validity period')
+    }
+    return { notBefore, notAfter }
 }
 
 function webcryptoAlgorithm(algorithm: KeyAlgorithm) {
@@ -86,17 +96,13 @@ export async function loadIssuer(ca: Certificate): Promise<Issuer> {
         subject: certificate.subject,
         publicKey: certificate.publicKey,
         signingKey: await importPrivateKey(ca.key, 'rsa-4096'),
+        notAfter: certificate.notAfter,
     }
 }
 
 const CA_COMMON_NAME = 'Rethink CA'
 
-/**
- * A self-signed RSA-4096 CA. Mirrors what `openssl req -x509 -newkey rsa:4096 -nodes`
- * used to emit: a CN-only subject, a random 20-byte serial, and the v3_ca extensions
- * (no keyUsage — this certificate used to double as the TLS server certificate, and
- * appliances provisioned back then still carry it as their trust anchor).
- */
+/** A self-signed RSA-4096 CA used only as a certificate issuer. */
 export async function createSelfSignedCA(days = 3650): Promise<Certificate> {
     const keys = await generateKeyPair('rsa-4096')
     const cert = await x509.X509CertificateGenerator.createSelfSigned({
@@ -108,6 +114,7 @@ export async function createSelfSignedCA(days = 3650): Promise<Certificate> {
         keys,
         extensions: [
             new x509.BasicConstraintsExtension(true, undefined, true),
+            new x509.KeyUsagesExtension(x509.KeyUsageFlags.keyCertSign | x509.KeyUsageFlags.cRLSign, true),
             await x509.SubjectKeyIdentifierExtension.create(keys.publicKey),
             await x509.AuthorityKeyIdentifierExtension.create(keys.publicKey),
         ],
@@ -125,14 +132,14 @@ export async function createSelfSignedCA(days = 3650): Promise<Certificate> {
  * name is also what lets us answer for whatever hostname a redirected appliance asks for.
  */
 export async function createServerCertificate(hostname: string, issuer: Issuer, days = 3650): Promise<Certificate> {
+    const validity = issuedCertificateValidity(issuer, days)
     const keys = await generateKeyPair('rsa-2048')
 
     const cert = await x509.X509CertificateGenerator.create({
         serialNumber: randomSerial(),
         subject: `CN=${hostname}`,
         issuer: issuer.subject,
-        notBefore: new Date(),
-        notAfter: new Date(Date.now() + days * DAY_MS),
+        ...validity,
         signingAlgorithm: RSA_SHA256,
         publicKey: keys.publicKey,
         signingKey: issuer.signingKey,
@@ -172,12 +179,12 @@ export async function signCertificateRequest(
     days = 3650,
 ): Promise<string> {
     const request = new x509.Pkcs10CertificateRequest(csrPem)
+    const validity = issuedCertificateValidity(issuer, days)
     const cert = await x509.X509CertificateGenerator.create({
         serialNumber,
         subject: request.subject,
         issuer: issuer.subject,
-        notBefore: new Date(),
-        notAfter: new Date(Date.now() + days * DAY_MS),
+        ...validity,
         signingAlgorithm: RSA_SHA256,
         publicKey: request.publicKey,
         signingKey: issuer.signingKey,
