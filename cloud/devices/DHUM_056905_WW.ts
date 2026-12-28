@@ -384,19 +384,8 @@ export default class Device extends TLVDevice {
     }
 
     isValuesResponse(tlvArray: TLV.TLV[]) {
-        return tlvArray.some(
-            ({ t }) =>
-                t === 0x1f7 ||
-                t === 0x1f9 ||
-                t === 0x1fa ||
-                t === 0x21b ||
-                t === 0x21e ||
-                t === 0x2b2 ||
-                t === 0x253 ||
-                t === 0x2a2 ||
-                t === 0x336 ||
-                t === 0x360,
-        )
+        // A change notification carries only the tags that changed. The shortest known reply has 7.
+        return tlvArray.length >= 7 && tlvArray.some(({ t }) => t === 0x1f7)
     }
 
     valuesReceived() {

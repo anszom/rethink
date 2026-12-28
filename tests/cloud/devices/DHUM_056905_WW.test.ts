@@ -129,6 +129,22 @@ describe(MODEL_ID, () => {
         assert.equal(components.current_humidity.state_topic, '$this/humidifier-current_humidity')
     })
 
+    test('a change notification does not end the initial values query', (t) => {
+        enableMockTimers(t)
+        const { thinq } = makeDevice()
+        thinq.emit('data', buf(CAPS_RESPONSE_HEX))
+
+        thinq.emit('data', buf(IONIZER_OFF_NOTIFY_HEX))
+        thinq.resetRecorder()
+        tickMockTimers(t, 15000)
+        assert.equal(thinq.outbox.length, 1, 'values are queried again')
+
+        thinq.emit('data', buf(QUERY_RESPONSE_HEX))
+        thinq.resetRecorder()
+        tickMockTimers(t, 15000)
+        assert.equal(thinq.outbox.length, 0, 'the values reply ends the retries')
+    })
+
     test('values packet publishes target humidity from tlv 0x253', (t) => {
         const { ha } = buildReadyDevice(t)
 
