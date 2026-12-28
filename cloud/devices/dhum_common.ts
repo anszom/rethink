@@ -1,5 +1,5 @@
 // Base for the LG dehumidifiers: the humidifier entity, the fields they share and the init sequence.
-// Models differ by their DhumProfile, and by overriding sendFanSpeedTlvs().
+// Models differ by their DhumProfile, and by overriding addFeatures() and sendFanSpeedTlvs().
 import TLVDevice from './tlv_device'
 import { Device as Thinq2Device } from '../thinq2/device'
 import { DeviceDiscovery, type Connection, type HumidifierComponent } from '../homeassistant'
@@ -238,6 +238,8 @@ export default class DhumDevice extends TLVDevice {
 
         this.addTimerField(config, 0x21b, 'off_timer', 'Sleep timer', 'mdi:bed-clock', 9)
 
+        this.addFeatures(config)
+
         // Wire bare state_topic/command_topic (expected by humidifier platform) to our 'power' property
         const hum = (config.components as any).humidifier
         hum.state_topic = '$this/humidifier-power'
@@ -245,6 +247,9 @@ export default class DhumDevice extends TLVDevice {
 
         this.setConfig(config)
     }
+
+    /** Adds what only this model has. To be overridden. */
+    addFeatures(config: DeviceDiscovery) {}
 
     addTimerField(config: DeviceDiscovery, id: number, name: string, desc: string, icon: string, max: number) {
         const step = 1

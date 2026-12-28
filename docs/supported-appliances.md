@@ -101,9 +101,10 @@ the second one is the model it is sold as.
 
 ## Dehumidifiers
 
-| ThinQ model    | Appliance                     | Support           |
-| -------------- | ----------------------------- | ----------------- |
-| DHUM_056905_WW | MD19GQGE0, Smart Dehumidifier | 👍 mostly working |
+| ThinQ model    | Appliance                                      | Support           |
+| -------------- | ---------------------------------------------- | ----------------- |
+| DHUM_056905_WW | MD19GQGE0, Smart Dehumidifier                  | 👍 mostly working |
+| DHUM_231006_WW | (model name unknown), Dehumidifier (KR market) | 👍 mostly working |
 
 ## Range hoods
 
