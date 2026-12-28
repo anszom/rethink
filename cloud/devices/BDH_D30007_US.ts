@@ -66,6 +66,7 @@ const STATUS_REQUEST = 'F0ED112101000000180411120000'
 const DRY_LEVEL_OFFSET = 1
 const ECO_HYBRID_OFFSET = 2
 const COURSE_OFFSET = 5
+const NO_DIGITAL_DIAL_MODELS = new Set(['BDH_VI2105_US'])
 // rec[9:11] and rec[11:13] are BIG-endian 16-bit minute counts. Note this is the opposite byte order
 // from the matching washer, which is little-endian. Confirmed on 46 and 42 samples respectively.
 const REMAIN_TIME_OFFSET = 9
@@ -93,6 +94,15 @@ const OPT1_DAMP_DRY_SIGNAL = 0x40
 // rec[26]: a second options bitfield.
 const OPT2_OFFSET = 26
 const OPT2_DETECT_LOAD = 0x04
+// Control Lock
+const OPT2_CONTROL_LOCK = 0x10
+// Condenser clean: set for exactly as long as the state byte in the same record reads 17
+// CONDENSER_CLEAN, and clear either side of it, on every cycle that runs one. The cloud names it
+// selfCleaning, not anything containing "condenser", which is worth knowing before hunting for it by
+// name: rec[26] goes 0x40 to 0x60 as the state becomes CONDENSER_CLEAN with
+// selfCleaning:"SELFCLEANING_ON" in the same frame, and back again five minutes later with
+// SELFCLEANING_OFF.
+const OPT2_CONDENSER_CLEAN = 0x20
 // Remote Start, mirroring the cloud's remoteStart. Confirmed by switching it off at the panel on an
 // idle machine: rec[26] went 0x44 to 0x04 with nothing else moving and the cloud reporting
 // REMOTE_START_OFF.
@@ -102,13 +112,6 @@ const OPT2_DETECT_LOAD = 0x04
 // same frame. There is no way to turn this auto-enable off, so an ON here just means a cycle is
 // running or about to.
 const OPT2_REMOTE_START = 0x40
-// Condenser clean: set for exactly as long as the state byte in the same record reads 17
-// CONDENSER_CLEAN, and clear either side of it, on every cycle that runs one. The cloud names it
-// selfCleaning, not anything containing "condenser", which is worth knowing before hunting for it by
-// name: rec[26] goes 0x40 to 0x60 as the state becomes CONDENSER_CLEAN with
-// selfCleaning:"SELFCLEANING_ON" in the same frame, and back again five minutes later with
-// SELFCLEANING_OFF.
-const OPT2_CONDENSER_CLEAN = 0x20
 // rec[27]: a third flag byte. 0x40 and 0x80 have both been seen and are undecoded.
 const OPT3_OFFSET = 27
 // Cycle Optimization, which is what both the ThinQ app and the panel call it; LG's cloud files it as
@@ -170,16 +173,120 @@ const COURSE = Enum.of({
     'Downloaded cycle': 255, // DOWNLOAD
 })
 
+const COURSE_NO_DIGITAL_DIAL = Enum.of({
+    Towels: 2, // TOWELS
+    Bedding: 4, // BEDDING
+    'Perm Press': 5, // EASYCARE
+    Normal: 7, // NORMAL
+    'Small Load': 9, // QUICKDRY
+    Delicates: 10, // DELICATES
+    'Power Dry': 16, // ALLERGYCARE
+    'Heavy Duty': 17, // POWER
+    'Condenser Care': 18, // CONDENSERCARE
+    'Drum Care': 19, // TUBCLEAN
+    'Dry Time': 21, // TIMEDRY
+    'AI Dry': 44, // AI_COURSE
+    'Silent Dry': 45, // SILENT
+    'Shrinkage Relief': 46, // CLOTHCARE
+    // Not a cycle of its own: the appliance is running a cycle pushed to it from the app, and which
+    // one is in rec[23] rather than here.
+    'Downloaded cycle': 255, // DOWNLOAD
+})
+
 // rec[23]: which downloaded cycle is loaded, the cloud's downloadCourse, and 0 when none is. It is a
 // separate field from the course precisely because rec[5] reads the same 255 sentinel for any of
 // them. Two have been pushed to this appliance so far; the app offers more, and an unlisted id
 // reports None rather than a guess.
 const DOWNLOAD_COURSE_OFFSET = 23
-const DOWNLOAD_COURSE = Enum.of({
-    None: 0,
-    'Wrinkle Prevention': 114, // MINIMIZEWRINKLES
-    'Rack Dry': 140, // RACKDRY
-})
+
+const DOWNLOAD_COURSES: Array<{ name: string; code: number; download: string }> = [
+    {
+        name: 'Rack Dry', // RACKDRY
+        code: 140,
+        download: 'f0e5000201ff090b8c0aff0c0c1f011e0034003f000f0070001e',
+    },
+    {
+        name: 'Wrinkle Prevention', // MINIMIZEWRINKLES
+        code: 114,
+        download: 'f0e5000201ff090b720aff0c071f021e0334003f000f01700000',
+    },
+]
+
+const DOWNLOAD_COURSES_NO_DIGITAL_DIAL: Array<{ name: string; code: number; download: string }> = [
+    {
+        name: 'Active Wear',
+        code: 129,
+        download: 'f0e5000201ff090b810aff0c081f011e0034003f000f00700000',
+    },
+    {
+        name: 'Air Dry',
+        code: 147,
+        download: 'f0e5000201ff090b930aff0c0d1f001e0034003f000f0070001e',
+    },
+    {
+        name: 'Bedding Refresh',
+        code: 127,
+        download: 'f0e5000201ff090b7f0aff0c0f1f021e0034003f000f00700000',
+    },
+    {
+        name: 'Down Jacket Refresh',
+        code: 149,
+        download: 'f0e5000201ff090b950aff0c141f031e0034003f000f00700000',
+    },
+    {
+        name: 'Easy Ironing',
+        code: 110,
+        download: 'f0e5000201ff090b6e0aff0c331f031e0034003f000f00700000',
+    },
+    {
+        name: 'Outerwear Refresh',
+        code: 119,
+        download: 'f0e5000201ff090b770aff0c161f031e0034003f000f00700000',
+    },
+    {
+        name: 'Quick Dry',
+        code: 101,
+        download: 'f0e5000201ff090b650aff0c171f021e0034003f000f00700000',
+    },
+    {
+        name: 'Rack Dry',
+        code: 140,
+        download: 'f0e5000201ff090b8c0aff0c0c1f011e0034003f000f0070001e',
+    },
+    {
+        name: 'Rainy Days',
+        code: 105,
+        download: 'f0e5000201ff090b690aff0c0e1f031e0034003f000f00700000',
+    },
+    {
+        name: 'Wrinkle Prevention',
+        code: 114,
+        download: 'f0e5000201ff090b720aff0c071f021e0334003f000f01700000',
+    },
+]
+
+const DOWNLOAD_COURSE = new Enum([['None', 0], ...DOWNLOAD_COURSES.map((c): [string, number] => [c.name, c.code])])
+
+const DOWNLOAD_COURSE_NO_DIGITAL_DIAL = new Enum([
+    ['None', 0],
+    ...DOWNLOAD_COURSES_NO_DIGITAL_DIAL.map((c): [string, number] => [c.name, c.code]),
+])
+
+const DOWNLOAD_COURSE_PACKET: Record<string, string> = Object.fromEntries(
+    DOWNLOAD_COURSES.map((c) => [c.name, c.download]),
+)
+
+const DOWNLOAD_OPTIONS = ['unknown', ...DOWNLOAD_COURSES.map((c) => c.name)]
+
+const COURSE_OPTIONS = ['unknown', ...COURSE.options]
+
+const DOWNLOAD_COURSE_PACKET_NO_DIGITAL_DIAL: Record<string, string> = Object.fromEntries(
+    DOWNLOAD_COURSES_NO_DIGITAL_DIAL.map((c) => [c.name, c.download]),
+)
+
+const DOWNLOAD_OPTIONS_NO_DIGITAL_DIAL = ['unknown', ...DOWNLOAD_COURSES_NO_DIGITAL_DIAL.map((c) => c.name)]
+
+const COURSE_OPTIONS_NO_DIGITAL_DIAL = ['unknown', ...COURSE_NO_DIGITAL_DIAL.options]
 
 // Dry level (the dryer-wide DRY_LEVELS) and Eco Hybrid were confirmed by stepping the buttons against
 // the cloud's dryLevel and ecoHybrid. This model's app labels dry levels 3 and 4 "Iron" and "Cupboard".
@@ -195,8 +302,11 @@ const BUZZER = Enum.of({
 })
 
 export default class Device extends AABBDevice {
+    private readonly hasDigitalDial: boolean
+
     constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata) {
         super(HA, thinq, false)
+        this.hasDigitalDial = !NO_DIGITAL_DIAL_MODELS.has(meta.modelId)
         this.setConfig(
             allowExtendedType({
                 ...HADevice.config(meta, { name: 'LG Dryer' }),
@@ -237,25 +347,49 @@ export default class Device extends AABBDevice {
                         entity_category: 'diagnostic',
                         options: ERRORS_UP.options,
                     },
-                    download_course: {
-                        platform: 'sensor',
-                        unique_id: '$deviceid-download_course',
-                        state_topic: '$this/download_course',
-                        name: 'Downloaded cycle',
-                        icon: 'mdi:cloud-download-outline',
-                        device_class: 'enum',
-                        options: DOWNLOAD_COURSE.options,
-                        entity_category: 'diagnostic',
-                    },
-                    course: {
-                        platform: 'sensor',
-                        unique_id: '$deviceid-course',
-                        state_topic: '$this/course',
-                        name: 'Course',
-                        icon: 'mdi:pin-outline',
-                        device_class: 'enum',
-                        options: COURSE.options,
-                    },
+                    ...(this.hasDigitalDial
+                        ? {
+                              download_course: {
+                                  platform: 'sensor',
+                                  unique_id: '$deviceid-download_course',
+                                  state_topic: '$this/download_course',
+                                  name: 'Downloaded cycle',
+                                  icon: 'mdi:cloud-download-outline',
+                                  device_class: 'enum',
+                                  options: DOWNLOAD_COURSE.options,
+                                  entity_category: 'diagnostic',
+                              },
+                              course: {
+                                  platform: 'sensor',
+                                  unique_id: '$deviceid-course',
+                                  state_topic: '$this/course',
+                                  name: 'Course',
+                                  icon: 'mdi:pin-outline',
+                                  device_class: 'enum',
+                                  options: COURSE.options,
+                              },
+                          }
+                        : {
+                              download_course: {
+                                  platform: 'sensor',
+                                  unique_id: '$deviceid-download_course',
+                                  state_topic: '$this/download_course',
+                                  name: 'Downloaded cycle',
+                                  icon: 'mdi:cloud-download-outline',
+                                  device_class: 'enum',
+                                  options: DOWNLOAD_COURSE_NO_DIGITAL_DIAL.options,
+                                  entity_category: 'diagnostic',
+                              },
+                              course: {
+                                  platform: 'sensor',
+                                  unique_id: '$deviceid-course',
+                                  state_topic: '$this/course',
+                                  name: 'Course',
+                                  icon: 'mdi:pin-outline',
+                                  device_class: 'enum',
+                                  options: COURSE_NO_DIGITAL_DIAL.options,
+                              },
+                          }),
                     remaining_time: {
                         platform: 'sensor',
                         unique_id: '$deviceid-remaining_time',
@@ -303,16 +437,29 @@ export default class Device extends AABBDevice {
                         device_class: 'enum',
                         options: ECO_HYBRID.options,
                     },
-                    buzzer: {
-                        platform: 'sensor',
-                        unique_id: '$deviceid-buzzer',
-                        state_topic: '$this/buzzer',
-                        name: 'Buzzer',
-                        icon: 'mdi:volume-high',
-                        device_class: 'enum',
-                        options: BUZZER.options,
-                        entity_category: 'diagnostic',
-                    },
+                    ...(this.hasDigitalDial
+                        ? {
+                              buzzer: {
+                                  platform: 'sensor',
+                                  unique_id: '$deviceid-buzzer',
+                                  state_topic: '$this/buzzer',
+                                  name: 'Buzzer',
+                                  icon: 'mdi:volume-high',
+                                  device_class: 'enum',
+                                  options: BUZZER.options,
+                                  entity_category: 'diagnostic',
+                              },
+                          }
+                        : {
+                              buzzer: {
+                                  platform: 'binary_sensor',
+                                  unique_id: '$deviceid-buzzer',
+                                  state_topic: '$this/buzzer',
+                                  name: 'Buzzer',
+                                  icon: 'mdi:volume-high',
+                                  entity_category: 'diagnostic',
+                              },
+                          }),
                     wrinkle_care: {
                         platform: 'binary_sensor',
                         unique_id: '$deviceid-wrinkle_care',
@@ -373,6 +520,150 @@ export default class Device extends AABBDevice {
                         icon: 'mdi:lightbulb',
                         entity_category: 'diagnostic',
                     },
+                    control_lock: {
+                        platform: 'binary_sensor',
+                        unique_id: '$deviceid-control_lock',
+                        state_topic: '$this/control_lock',
+                        name: 'Control lock',
+                        icon: 'mdi:account-lock',
+                    },
+                    power_off: {
+                        platform: 'button',
+                        unique_id: '$deviceid-power_off',
+                        command_topic: '$this/power_off/set',
+                        payload_press: '',
+                        name: 'Power off',
+                        icon: 'mdi:power-off',
+                        availability: [
+                            {
+                                topic: '$this/power',
+                                payload_available: 'ON',
+                                payload_not_available: 'OFF',
+                            },
+                        ],
+                    },
+                    power_on: {
+                        platform: 'button',
+                        unique_id: '$deviceid-power_on',
+                        command_topic: '$this/power_on/set',
+                        payload_press: '',
+                        name: 'Power on',
+                        icon: 'mdi:power',
+                        availability: [
+                            {
+                                topic: '$this/power',
+                                payload_available: 'OFF',
+                                payload_not_available: 'ON',
+                            },
+                        ],
+                    },
+                    start: {
+                        platform: 'button',
+                        unique_id: '$deviceid-start',
+                        command_topic: '$this/start/set',
+                        payload_press: '',
+                        name: 'Start (as dialed)',
+                        icon: 'mdi:play',
+                        // The bare start verb: runs the cycle currently dialed at the panel, with the panel's settings.
+                        // Needs Remote Start armed at the machine (LG's flow: set the cycle, press Remote Start on the
+                        // washer, then start remotely). No state in the packet — the machine supplies the cycle.
+                        availability: [
+                            {
+                                topic: '$this/remote_start',
+                                payload_available: 'ON',
+                                payload_not_available: 'OFF',
+                            },
+                        ],
+                    },
+                    pause: {
+                        platform: 'button',
+                        unique_id: '$deviceid-pause',
+                        command_topic: '$this/pause/set',
+                        payload_press: '',
+                        name: 'Pause',
+                        icon: 'mdi:pause-circle-outline',
+                    },
+                    resume: {
+                        platform: 'button',
+                        unique_id: '$deviceid-resume',
+                        command_topic: '$this/resume/set',
+                        payload_press: '',
+                        name: 'Resume',
+                        icon: 'mdi:play-pause',
+                    },
+                    ...(this.hasDigitalDial
+                        ? {
+                              manage_download_cycle: {
+                                  platform: 'select',
+                                  unique_id: '$deviceid-manage_download_cycle',
+                                  command_topic: '$this/manage_download_cycle/set',
+                                  state_topic: '$this/manage_download_cycle',
+                                  name: 'Manage Download Cycle',
+                                  icon: 'mdi:download-box-outline',
+                                  options: DOWNLOAD_OPTIONS,
+                                  availability: [
+                                      {
+                                          topic: '$this/power',
+                                          payload_available: 'ON',
+                                          payload_not_available: 'OFF',
+                                      },
+                                  ],
+                              },
+                              start_cycle: {
+                                  platform: 'select',
+                                  unique_id: '$deviceid-start_cycle',
+                                  command_topic: '$this/start_cycle/set',
+                                  state_topic: '$this/start_cycle',
+                                  options: COURSE_OPTIONS,
+                                  name: 'Start cycle',
+                                  icon: 'mdi:download-box-outline',
+                                  // Picking a cycle fires the config/start command for that
+                                  // cycle at its defaults (overrides whatever is on the panel, unlike 'start' above). Requires "Remote Start".
+                                  availability: [
+                                      {
+                                          topic: '$this/remote_start',
+                                          payload_available: 'ON',
+                                          payload_not_available: 'OFF',
+                                      },
+                                  ],
+                              },
+                          }
+                        : {
+                              manage_download_cycle: {
+                                  platform: 'select',
+                                  unique_id: '$deviceid-manage_download_cycle',
+                                  command_topic: '$this/manage_download_cycle/set',
+                                  state_topic: '$this/manage_download_cycle',
+                                  name: 'Manage Download Cycle',
+                                  icon: 'mdi:play-box-outline',
+                                  options: DOWNLOAD_OPTIONS_NO_DIGITAL_DIAL,
+                                  availability: [
+                                      {
+                                          topic: '$this/power',
+                                          payload_available: 'ON',
+                                          payload_not_available: 'OFF',
+                                      },
+                                  ],
+                              },
+                              start_cycle: {
+                                  platform: 'select',
+                                  unique_id: '$deviceid-start_cycle',
+                                  command_topic: '$this/start_cycle/set',
+                                  state_topic: '$this/start_cycle',
+                                  options: COURSE_OPTIONS_NO_DIGITAL_DIAL,
+                                  name: 'Start cycle',
+                                  icon: 'mdi:play-box-outline',
+                                  // Picking a course fires the config/start command for that
+                                  // course at its defaults (overrides whatever is on the panel, unlike 'start' above). Requires "Remote Start".
+                                  availability: [
+                                      {
+                                          topic: '$this/remote_start',
+                                          payload_available: 'ON',
+                                          payload_not_available: 'OFF',
+                                      },
+                                  ],
+                              },
+                          }),
                 },
             }),
         )
@@ -413,11 +704,20 @@ export default class Device extends AABBDevice {
         const error = rec[ERROR_OFFSET]
         this.publishProperty('error_message', ERRORS_UP.map(error)) // publish message before set error state
         this.publishProperty('error', error ? 'ON' : 'OFF')
-        this.publishProperty('course', COURSE.map(rec[COURSE_OFFSET]))
-        this.publishProperty('download_course', DOWNLOAD_COURSE.map(rec[DOWNLOAD_COURSE_OFFSET]))
+        if (this.hasDigitalDial) {
+            this.publishProperty('course', COURSE.map(rec[COURSE_OFFSET]))
+            this.publishProperty('download_course', DOWNLOAD_COURSE.map(rec[DOWNLOAD_COURSE_OFFSET]))
+        } else {
+            this.publishProperty('course', COURSE_NO_DIGITAL_DIAL.map(rec[COURSE_OFFSET]))
+            this.publishProperty('download_course', DOWNLOAD_COURSE_NO_DIGITAL_DIAL.map(rec[DOWNLOAD_COURSE_OFFSET]))
+        }
         this.publishProperty('dry_level', DRY_LEVELS.map(rec[DRY_LEVEL_OFFSET]))
         this.publishProperty('eco_hybrid', ECO_HYBRID.map(rec[ECO_HYBRID_OFFSET]))
-        this.publishProperty('buzzer', BUZZER.map(rec[BUZZER_OFFSET]))
+        if (this.hasDigitalDial) {
+            this.publishProperty('buzzer', BUZZER.map(rec[BUZZER_OFFSET]))
+        } else {
+            this.publishProperty('buzzer', rec[BUZZER_OFFSET] !== 0 ? 'ON' : 'OFF')
+        }
         this.publishProperty('remaining_time', isOff ? 0 : rec.readUInt16BE(REMAIN_TIME_OFFSET))
         this.publishProperty('initial_time', isOff ? 0 : rec.readUInt16BE(INITIAL_TIME_OFFSET))
         this.publishProperty('energy', rec.readUInt16BE(SPENT_POWER_OFFSET))
@@ -431,6 +731,7 @@ export default class Device extends AABBDevice {
         this.publishProperty('detect_load', (opt2 & OPT2_DETECT_LOAD) !== 0 ? 'ON' : 'OFF')
         this.publishProperty('remote_start', (opt2 & OPT2_REMOTE_START) !== 0 ? 'ON' : 'OFF')
         this.publishProperty('condenser_clean', (opt2 & OPT2_CONDENSER_CLEAN) !== 0 ? 'ON' : 'OFF')
+        this.publishProperty('control_lock', (opt2 & OPT2_CONTROL_LOCK) !== 0 ? 'ON' : 'OFF')
 
         const opt3 = rec[OPT3_OFFSET]
         this.publishProperty('remote_maintain', (opt3 & OPT3_REMOTE_MAINTAIN) !== 0 ? 'ON' : 'OFF')
@@ -439,5 +740,44 @@ export default class Device extends AABBDevice {
         // cycle and also differs per course while idle, but matches no cloud field and so has no name
         // to publish it under, and the 0x40 and 0x80 bits of rec[27]. There is no door sensor to find: this model's full state dump carries doorLock but
         // no doorClose, where the matching washer's carries both.
+    }
+
+    setProperty(prop: string, value: string) {
+        if (prop === 'power_on') this.send(Buffer.from('f0e5000201ff010201', 'hex'))
+        else if (prop === 'power_off') this.send(Buffer.from('f0e5000201ff010200', 'hex'))
+        else if (prop === 'start') this.send(Buffer.from('f0e5000201ff010301', 'hex'))
+        else if (prop === 'pause') this.send(Buffer.from('f0e5000201ff010302', 'hex'))
+        else if (prop === 'resume') this.send(Buffer.from('f0e5000201ff010303', 'hex'))
+        else if (prop === 'manage_download_cycle') {
+            let dl = undefined
+            if (this.hasDigitalDial) dl = DOWNLOAD_COURSE_PACKET[value]
+            else dl = DOWNLOAD_COURSE_PACKET_NO_DIGITAL_DIAL[value]
+            if (dl !== undefined) {
+                this.send(Buffer.from(dl, 'hex'))
+                this.publishProperty('manage_download_cycle', 'unknown')
+            }
+        } else if (prop === 'start_cycle') {
+            let cycle = undefined
+            if (this.hasDigitalDial) cycle = COURSE.unmap(value)
+            else cycle = COURSE_NO_DIGITAL_DIAL.unmap(value)
+            if (cycle !== undefined) {
+                this.send(this.buildConfigStart(cycle))
+                this.publishProperty('start_cycle', 'unknown')
+            }
+        }
+    }
+
+    // Similar syntax as the counterpart WM4000/F3P2CYUBE
+    // f0 e5 00 02 01 ff [command type] [pairs] 03 01
+    // Command type: 01 for bare 'start' command, 02 to just define the cycle and go with defaults for the rest, or 08 for the full frame:
+    // 0a [cycle, per COURSE/COURSE_NO_DIGITAL_DIAL above]
+    // 1f [dry mode, 01 eco, 02 normal, 03 speed]
+    // 1e [dry level 01-05]
+    // 34 [damp signal 00 or 01, can only be enabled in the app if the 'dry level' is not Damp or Less]
+    // 0f [Wrinkle Care 00 or 01]
+    // 70 00 00 -- could this be related to 7F [hi] [lo] for delayed start from the sibling WM4000/F3P2CYUBE?  Can't set any delay in the app but maybe there's some internal code reused that sends this anyway.
+    // Not all options are available in all combinations though, and that cross-validation is beyond my patience right now...
+    private buildConfigStart(course: number): Buffer {
+        return Buffer.from([0xf0, 0xe5, 0x00, 0x02, 0x01, 0xff, 0x02, 0x0a, course, 0x03, 0x01])
     }
 }
