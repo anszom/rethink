@@ -145,6 +145,24 @@ describe(MODEL_ID, () => {
         assert.equal(thinq.outbox.length, 0, 'the values reply ends the retries')
     })
 
+    test('a unit that replies without a fan speed is not queried forever', (t) => {
+        enableMockTimers(t)
+        const { thinq } = makeDevice()
+        const reply = QUERY_RESPONSE_HEX.replace('02040011', '0204000F').replace('7E82', '')
+        thinq.emit('data', buf(CAPS_RESPONSE_HEX))
+        for (let i = 0; i < 4; i++) {
+            thinq.emit('data', buf(reply))
+            thinq.resetRecorder()
+            tickMockTimers(t, 15000)
+            assert.equal(thinq.outbox.length, 1, 'values are queried again')
+        }
+
+        thinq.emit('data', buf(reply))
+        thinq.resetRecorder()
+        tickMockTimers(t, 15000)
+        assert.equal(thinq.outbox.length, 0)
+    })
+
     test('values packet publishes target humidity from tlv 0x253', (t) => {
         const { ha } = buildReadyDevice(t)
 

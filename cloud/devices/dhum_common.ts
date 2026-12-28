@@ -16,6 +16,9 @@ import type { Enum } from '@/util/enum'
  */
 const CAPS_ONLY_TAGS = new Set([0x2d5, 0x2d6, 0x336, 0x2e5, 0x2e6, 0x2da])
 
+/** Power, mode, fan speed and target humidity: the reply to the values query carries all four. */
+const CORE_STATE_TAGS = [0x1f7, 0x1f9, 0x1fa, 0x253]
+
 /** Observed on bucket-empty notify when the tank is reinstalled (0x2b1=256, 0x2b2=0). */
 const BUCKET_EMPTIED_EVENT = 256
 
@@ -33,6 +36,7 @@ export default class DhumDevice extends TLVDevice {
     modePrev?: string
     modeClipPrev?: number
     initialValuesReceived = false
+    private valuesQueries = 0
 
     constructor(
         HA: Connection,
@@ -322,9 +326,15 @@ export default class DhumDevice extends TLVDevice {
         return tlvArray.some(({ t }) => t === 0x2da)
     }
 
+    query() {
+        this.valuesQueries++
+        super.query()
+    }
+
     isValuesResponse(tlvArray: TLV.TLV[]) {
-        // A change notification carries only the tags that changed. The shortest known reply has 7.
-        return tlvArray.length >= 7 && tlvArray.some(({ t }) => t === 0x1f7)
+        // A change notification carries only the tags that changed. In case a unit never replies
+        // with all four, the next packet counts after four queries.
+        return this.valuesQueries > 4 || CORE_STATE_TAGS.every((tag) => tlvArray.some(({ t }) => t === tag))
     }
 
     valuesReceived() {
