@@ -52,6 +52,9 @@ describe(MODEL_ID, () => {
         assert.equal(properties['display-'], 'OFF')
         assert.equal(properties['bell-'], 'OFF')
         assert.equal(properties['light_color-'], 'White')
+        assert.equal(properties['auto_dry-'], 'off')
+        assert.equal(properties['melody-'], 'Default')
+        assert.equal(properties['error-'], 0)
     })
 
     test('fan speed is written on its own, without the table of the DHUM_056905_WW', (t) => {

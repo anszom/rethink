@@ -39,6 +39,31 @@ const LIGHT_COLORS = Enum.of({
     'Magenta Pink': 7,
 })
 
+// LG's model definition only numbers the steps. The app offers 10, 30 and 60 minutes; which is which is not known.
+const AUTO_DRY = Enum.of({
+    off: 0,
+    'step 1': 1,
+    'step 2': 2,
+    'step 3': 3,
+    'step 4': 4,
+    'smart dry': 253,
+})
+
+const MELODIES = Enum.of({
+    Default: 0,
+    'Vivaldi Winter': 1,
+    'Jingle Bells chorus': 2,
+    'We Wish You a Merry Christmas': 3,
+    'Beethoven Pastorale': 4,
+    'Vivaldi Spring': 5,
+    'Dvorak Humoresque': 6,
+    "Elgar Salut d'Amour": 7,
+    'Vivaldi Autumn': 8,
+    'Dance of the Sugar Plum Fairy': 9,
+    'Radetzky March': 10,
+    'Jingle Bells intro': 11,
+})
+
 /**
  * LG Dehumidifier DHUM_231006_WW (deviceType 403)
  */
@@ -69,6 +94,13 @@ export default class Device extends DhumDevice {
                 unique_id: '$deviceid-child_lock',
                 name: 'Child lock',
                 icon: 'mdi:lock',
+            },
+            error: {
+                platform: 'sensor',
+                unique_id: '$deviceid-error',
+                name: 'Error code',
+                icon: 'mdi:alert',
+                entity_category: 'diagnostic',
             },
         })
 
@@ -123,5 +155,11 @@ export default class Device extends DhumDevice {
             LIGHT_COLORS.options,
             LIGHT_COLORS,
         )
+
+        addSelectField(this, config, 0x20e, 'auto_dry', 'Auto dry', 'mdi:hair-dryer', AUTO_DRY.options, AUTO_DRY)
+        addSelectField(this, config, 0x3b9, 'melody', 'Melody', 'mdi:music-note', MELODIES.options, MELODIES)
+
+        // 0 = no error
+        this.addField(config, { id: 0x221, name: '', comp: 'error', writable: false })
     }
 }
