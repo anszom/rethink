@@ -46,6 +46,12 @@ describe(MODEL_ID, () => {
         assert.equal(properties['bucket_light-'], 'OFF')
         assert.equal(properties['bucket_full-'], 'OFF')
         assert.equal(properties['off_timer-'], 0)
+        assert.equal(properties['swing-'], 'Multipurpose')
+        assert.equal(properties['temperature-'], 27)
+        assert.equal(properties['child_lock-'], 'OFF')
+        assert.equal(properties['display-'], 'OFF')
+        assert.equal(properties['bell-'], 'OFF')
+        assert.equal(properties['light_color-'], 'White')
     })
 
     test('fan speed is written on its own, without the table of the DHUM_056905_WW', (t) => {
@@ -68,5 +74,28 @@ describe(MODEL_ID, () => {
                 { t: 0x1f7, v: 1 },
             ],
         ])
+    })
+
+    test('air direction and child lock are written with power and mode', (t) => {
+        const { thinq, dev } = makeReadyDevice(t)
+        const powerAndMode = [
+            { t: 0x1f7, v: 1 },
+            { t: 0x1f9, v: 86 },
+        ]
+
+        dev.setProperty('swing-', 'Focused')
+        dev.setProperty('child_lock-', 'ON')
+        assert.deepEqual(sentTlvs(thinq), [
+            [{ t: 0x189, v: 2 }, ...powerAndMode],
+            [{ t: 0x3a9, v: 1 }, ...powerAndMode],
+        ])
+    })
+
+    test('display and button sound are inverted', (t) => {
+        const { thinq, dev } = makeReadyDevice(t)
+
+        dev.setProperty('display-', 'ON')
+        dev.setProperty('bell-', 'OFF')
+        assert.deepEqual(sentTlvs(thinq), [[{ t: 0x21f, v: 0 }], [{ t: 0x3a0, v: 1 }]])
     })
 })

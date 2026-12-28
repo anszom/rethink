@@ -60,7 +60,7 @@ const MODE_FAN_CAPS: readonly ModeFanCap[] = [
  */
 export default class Device extends DhumDevice {
     constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata) {
-        super(HA, thinq, meta, { modes: MODES, fanSpeeds: FAN_SPEEDS, silentModes: SILENT_MODES })
+        super(HA, thinq, meta, { modes: MODES, fanSpeeds: FAN_SPEEDS, silentModes: SILENT_MODES, sleepTimerHours: 9 })
     }
 
     /**

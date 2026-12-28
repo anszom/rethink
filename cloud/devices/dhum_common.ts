@@ -24,6 +24,8 @@ export type DhumProfile = {
     fanSpeeds: Enum<string>
     /** Entering these modes resets fan speed to low (high remains user-selectable). */
     silentModes: ReadonlySet<number>
+    /** the sleep timer's maximum, h */
+    sleepTimerHours: number
 }
 
 export default class DhumDevice extends TLVDevice {
@@ -236,7 +238,7 @@ export default class DhumDevice extends TLVDevice {
             write_xform: (val) => (val === 'ON' ? 1 : 0),
         })
 
-        this.addTimerField(config, 0x21b, 'off_timer', 'Sleep timer', 'mdi:bed-clock', 9)
+        this.addTimerField(config, 0x21b, 'off_timer', 'Sleep timer', 'mdi:bed-clock', profile.sleepTimerHours)
 
         this.addFeatures(config)
 
