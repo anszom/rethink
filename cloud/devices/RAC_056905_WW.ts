@@ -36,6 +36,10 @@ const DISPLAY_LIGHT_EEPROM_CHECKSUMS = new Map([
 // 0x4dfa / 0x690457
 // 0x4d87 / 0x690409 (DC12RT)
 
+// For units that report no EEPROM checksum: firmware version -> "display on" value
+const DISPLAY_LIGHT_FIRMWARES = new Map([
+    [0x917be, 0], // WZ09AWN.SNU1 no checksum, 0=off, 1=on
+])
 export default class Device extends ACDevice {
     filter = new PrivFilter(this)
 
@@ -67,7 +71,10 @@ export default class Device extends ACDevice {
 
         // RAC_88_DISPLAY_CONTROL is the only display bit of the H09S1DA, which also uses the inverted
         // polarity (0 = on). If other units with it turn out to behave the same, they may not need the allowlist.
-        const on = DISPLAY_LIGHT_EEPROM_CHECKSUMS.get(caps.eepromChecksum!)
+        const on =
+            caps.eepromChecksum !== undefined
+                ? DISPLAY_LIGHT_EEPROM_CHECKSUMS.get(caps.eepromChecksum)
+                : DISPLAY_LIGHT_FIRMWARES.get(caps.raw[T.CAPS_FIRMWARE_VERSION]!)
         if (caps.has('display', T.DISPLAY_BRIGHTNESS_CONTROL | T.DISPLAY_RAC_88_CONTROL) && on !== undefined) {
             displayLight(this, config, on, 1 - on)
         }
