@@ -51,9 +51,16 @@ import { Enum } from '@/util/enum'
 // (its app shows no lock tile either).
 
 // One status block is a leading byte + the 44B record; 0xEB carries one block, 0xEC two (old, current).
-const STATUS_LENGTH = 45
-
-const RECORD_MARKER = 0x2b
+// Per-model wire record geometry. The WM4000HWA family uses a 44-byte record inside a 45-byte status block,
+// led by 0x2b. The F3M2CYK__ auto-dose washer (WM4500-class) uses a shorter 42-byte record in a 43-byte block
+// led by 0x29, and carries the auto-dose reservoir amounts at rec[33]/rec[34]; every other field sits at the
+// same offset. Confirmed from a live rethink-capture of a running cycle cross-checked against the LG cloud's
+// own washerDryer state.
+type Variant = { statusLength: number; marker: number; ezDispense: boolean }
+const DEFAULT_VARIANT: Variant = { statusLength: 45, marker: 0x2b, ezDispense: false }
+const VARIANTS: Record<string, Variant> = {
+    F3M2CYK__: { statusLength: 43, marker: 0x29, ezDispense: true },
+}
 
 const SOIL_OFFSET = 2
 const TEMP_OFFSET = 3
@@ -75,6 +82,10 @@ const PRESTATE_OFFSET = 23
 // on Small Load (0x69) and tracks each SmartCourse as it is downloaded. Mapped to a name via SMARTCOURSE.
 const DOWNLOAD_COURSE_OFFSET = 24
 const TUB_CLEAN_COUNT_OFFSET = 29
+// Auto-dose reservoir amounts (ezDispense variants only): detergent at rec[33], softener at rec[34], matching
+// the cloud's ezDetergentAmount / ezSoftenerAmount (seen as 45 / 30 on an F3M2CYK__ with its dispenser filled).
+const EZ_DETERGENT_OFFSET = 33
+const EZ_SOFTENER_OFFSET = 34
 // Panel "Signal" (end-of-cycle chime / button beeps): 0x00 -> 0x04 as Signal was toggled on. The cloud decodes
 // this byte as a buzzer level (0x02 gave BUZZER_2), so anything non-zero counts as on.
 const SIGNAL_OFFSET = 30
@@ -356,10 +367,12 @@ const SPECIALTY_OPTIONS = ['unknown', ...SPECIALTY_COURSES.map((c) => c.name)]
 
 export default class Device extends AABBDevice {
     private readonly hasTurboWash: boolean
+    private readonly variant: Variant
 
     constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata) {
         super(HA, thinq, true)
         this.hasTurboWash = !NO_TURBO_WASH_MODELS.has(meta.modelId)
+        this.variant = VARIANTS[meta.modelId] ?? DEFAULT_VARIANT
         this.setConfig(
             allowExtendedType({
                 ...HADevice.config(meta, { name: 'LG Washer' }),
@@ -678,19 +691,41 @@ export default class Device extends AABBDevice {
                         unit_of_measurement: 'Wh',
                         state_class: 'total_increasing',
                     },
+                    // Auto-dose reservoir levels, ezDispense variants only (e.g. F3M2CYK__). Raw amounts as the
+                    // cloud reports them (ezDetergentAmount/ezSoftenerAmount); the panel shows them in oz.
+                    ...(this.variant.ezDispense
+                        ? {
+                              ez_detergent: {
+                                  platform: 'sensor',
+                                  unique_id: '$deviceid-ez_detergent',
+                                  state_topic: '$this/ez_detergent',
+                                  name: 'Detergent level',
+                                  icon: 'mdi:cup-water',
+                                  state_class: 'measurement',
+                              },
+                              ez_softener: {
+                                  platform: 'sensor',
+                                  unique_id: '$deviceid-ez_softener',
+                                  state_topic: '$this/ez_softener',
+                                  name: 'Softener level',
+                                  icon: 'mdi:cup-water',
+                                  state_class: 'measurement',
+                              },
+                          }
+                        : {}),
                 },
             }),
         )
     }
 
     processAABB(buf: Buffer) {
-        this.processCommonStatus(buf, 0x20, STATUS_LENGTH, this.processStatus)
+        this.processCommonStatus(buf, 0x20, this.variant.statusLength, this.processStatus)
         // 0xBD/0xCD dumps, 0x31 serial, 0x72/0xD8/0xE6/0x00 heartbeats and misc are not yet decoded.
     }
 
     private processStatus(status: Buffer) {
         const rec = status.subarray(1)
-        if (rec[0] !== RECORD_MARKER) return
+        if (rec[0] !== this.variant.marker) return
         // The first 0xEC after Power carries a blank record B (only rec[4] and rec[23] set) for about a second before
         // the real one; publishing it blips tub_clean_count/energy/downloaded_course to 0/None. Drop it.
         if (
@@ -745,6 +780,10 @@ export default class Device extends AABBDevice {
         this.publishProperty('spin', SPIN.map(rec[SPIN_OFFSET]))
         this.publishProperty('tub_clean_count', rec[TUB_CLEAN_COUNT_OFFSET])
         this.publishProperty('energy', rec[ENERGY_OFFSET])
+        if (this.variant.ezDispense) {
+            this.publishProperty('ez_detergent', rec[EZ_DETERGENT_OFFSET])
+            this.publishProperty('ez_softener', rec[EZ_SOFTENER_OFFSET])
+        }
         this.publishProperty('delay', this.delayMinutes / 60) // reflect the write-side delay setting so the number shows it
     }
 
