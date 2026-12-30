@@ -31,6 +31,7 @@ the second one is the model it is sold as.
 | 2REFTBDII4P_U   | GF-L500MBL                                                   | 🫤 preliminary support                                                                      |
 | 2REF11EII\_\_M2 | LMXS28626S, 4-Door French Door Refrigerator                  | 🫤 preliminary support                                                                      |
 | 2REF12EII_P_2   | GF-L570PL / GML844PZKZ, French Door Refrigerator             | 👍 setpoints, Express Freeze, Pure N Fresh, smart grid, filters, doors                      |
+| 2REF11EIISH_2   | GF-L570MBL, French Door Refrigerator                         | 🫤 preliminary: setpoints, Express Freeze, Pure N Fresh, doors, filters, child lock (read)  |
 
 ## Washing machines
 
