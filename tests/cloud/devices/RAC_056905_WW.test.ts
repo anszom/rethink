@@ -107,12 +107,12 @@ const tlvsSent = (thinq: MockThinq2Device) =>
     thinq.outbox.map((b) => TLV.parse(b.subarray(11, b.length - 2)).map(({ t, v }) => [t, v]))
 
 describe(MODEL_ID, () => {
-    test('verified S4NW12JA31A exposes and reports the display light', (t) => {
+    function checkDisplayLight(t: import('node:test').TestContext, caps: Buffer) {
         enableMockTimers(t)
         const { ha, thinq, dev } = makeDevice()
         thinq.resetRecorder()
 
-        thinq.emit('data', buf(DISPLAY_CAPS_RESPONSE_HEX))
+        thinq.emit('data', caps)
         thinq.emit('data', buf(DISPLAY_OFF_QUERY_RESPONSE_HEX))
         tickMockTimers(t, 6000)
 
@@ -140,6 +140,14 @@ describe(MODEL_ID, () => {
         assert.equal(hex(thinq.outbox[0]), WRITE_DISPLAY_OFF_HEX)
 
         dev.drop()
+    }
+
+    test('verified S4NW12JA31A exposes and reports the display light', (t) => {
+        checkDisplayLight(t, buf(DISPLAY_CAPS_RESPONSE_HEX))
+    })
+
+    test('EEPROM 0x4e28 exposes the display light with 1 meaning on', (t) => {
+        checkDisplayLight(t, notify([0x2d6, 2], [0x2da, 0x4e28], [0x2db, 0x690457]))
     })
 
     test('does not expose display light for an unverified hardware revision', (t) => {
