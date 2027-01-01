@@ -50,6 +50,24 @@ Miscelanneous utilities:
 - [rethink-capture](tools/rethink-capture.ts) - records a device's live wire traffic (and optionally the time-aligned LG cloud notifications) to a JSONL capture file, with inline annotations, for offline reverse-engineering in an LLM-friendly format.
 - [mcp-server](tools/mcp-server.ts) - an [MCP](https://modelcontextprotocol.io) server that exposes the reverse-engineering toolkit (decode/encode packets, enumerate devices, capture device & cloud traffic, inject and probe packets) to an LLM agent.
 
+## Optional LongMemory integration
+
+[util/longmemory.ts](util/longmemory.ts) is an opt-in adapter for the official npm
+[`longmemory`](https://www.npmjs.com/package/longmemory) package. Nothing loads unless the
+adapter is used, so the default rethink runtime and existing providers are unchanged. It
+requires Node.js >=20 (already rethink's minimum) and a normal `npm install`; the in-memory
+form needs no extra service. The persistent SQLite form also needs longmemory's native
+better-sqlite3 binding to have been built during install.
+
+```ts
+import { createLongMemoryProvider } from './util/longmemory'
+
+const memory = await createLongMemoryProvider() // or { store: 'sqlite', db_path: './longmemory.db' }
+await memory.ingest({ user_id: 'alice', text: 'I prefer TypeScript' })
+const result = await memory.recall({ text: 'What language?', mode: 'strict' })
+await memory.close()
+```
+
 ## Notice
 
 LG ThinQ is likely a registered trademark, or whatever, I don't care. The name is used here for identification purposes only. I'm not in any way affiliated with LG.

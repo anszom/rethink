@@ -1,5 +1,9 @@
 {
+  "name": "@/util",
   "type": "module",
+  "exports": {
+    "./*": "./util/*.ts"
+  },
   "dependencies": {
     "@peculiar/x509": "1.14.0",
     "express": "^4.22.1",
@@ -36,5 +40,8 @@
   },
   "simple-git-hooks": {
     "pre-commit": "npx pretty-quick --staged"
+  },
+  "optionalDependencies": {
+    "longmemory": "^2.1.6"
   }
 }
