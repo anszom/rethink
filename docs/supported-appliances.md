@@ -116,6 +116,7 @@ the second one is the model it is sold as.
 | ThinQ model | Appliance                               | Support                                                                    |
 | ----------- | --------------------------------------- | -------------------------------------------------------------------------- |
 | WLREL6323S  | LREL6323S, Electric Range               | 🫤 preliminary read-only oven and cooktop support                          |
+| WLRGL5823S  | LRGL5823S, Gas Range                    | 👍 status, clock sync, preferences, cook time, cancel and remote start     |
 | WLSI_633\_  | LSIS6338FE, Slide-In Induction Range    | 👍 mostly working, read-only                                               |
 | WFV474PGV   | (model name unknown), Double Oven/Range | 🫤 preliminary status, timer, cancel, and constrained remote-start support |
 
