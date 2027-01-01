@@ -30,8 +30,15 @@ export type LongMemoryProvider = {
     close(): Promise<void>
 }
 
+type LongMemoryModule = {
+    createMemory(options?: LongMemoryProviderOptions): Promise<LongMemoryProvider>
+}
+
 export async function createLongMemoryProvider(options: LongMemoryProviderOptions = {}): Promise<LongMemoryProvider> {
-    const { createMemory } = await import('longmemory')
+    // `longmemory` is optional, so use a non-literal specifier and keep the import lazy:
+    // `tsc` must not require the package's declarations when it is not installed.
+    const packageName = 'longmemory'
+    const { createMemory } = (await import(packageName)) as LongMemoryModule
     const memory = Object.keys(options).length === 0 ? await createMemory() : await createMemory(options)
     return {
         ingest: (entry) => memory.ingest(entry),
