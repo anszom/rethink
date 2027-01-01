@@ -314,6 +314,18 @@ describe('Thinq1Connection, bridged', () => {
         assert.deepEqual(cloud.forwarded(), [DEV_INFO, status(1), status(2)])
     })
 
+    test("status carries the CmdWId of the cloud's Start, not of the one rethink sent", async () => {
+        await connect()
+        cloud.send(CLOUD_START)
+        await until(() => appliance.commands().length > 0, 'the Start')
+        const sent = appliance.written.find((body) => body.Cmd === 'Mon')!.CmdWId
+        assert.notEqual(sent, CLOUD_START.CmdWId)
+
+        appliance.send({ ...status(1), CmdWId: sent })
+        await syncToCloud()
+        assert.deepEqual(cloud.forwarded(), [DEV_INFO, status(1)])
+    })
+
     test("the appliance's ack of the Start is not forwarded", async () => {
         await connect()
         cloud.send(CLOUD_START)
@@ -378,6 +390,18 @@ describe('Thinq1Connection, bridged', () => {
 
             await syncToAppliance()
             assert.deepEqual(appliance.commands(), [MON_START])
+        })
+
+        test("status carries the CmdWId of the cloud's Start, not of the driver's", async () => {
+            await connectWithDriver()
+            const sent = appliance.written.find((body) => body.Cmd === 'Mon')!.CmdWId
+            appliance.send({ ...status(1), CmdWId: sent })
+            await syncToCloud()
+            cloud.send(CLOUD_START)
+            await until(() => cloud.forwarded().length > 1, 'the cached status')
+            appliance.send({ ...status(2), CmdWId: sent })
+            await syncToCloud()
+            assert.deepEqual(cloud.forwarded(), [DEV_INFO, status(1), status(2)])
         })
 
         test('status reaches both streams while the cloud is monitoring', async () => {

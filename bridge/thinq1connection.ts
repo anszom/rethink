@@ -7,7 +7,7 @@ import * as HTTPS from 'node:https'
 import { randomUUID } from 'node:crypto'
 import log from '@/util/logging'
 import { lookup } from './resolver'
-import { format, isAck, Message, MessageBody } from '@/cloud/thinq1/rti'
+import { format, isAck, isMonStart, isStatus, Message, MessageBody } from '@/cloud/thinq1/rti'
 
 type ConnectionEvents = {
     ready: () => void
@@ -20,6 +20,7 @@ export class Connection extends TypedEmitter<ConnectionEvents> {
     device: Thinq1Device
     socket?: tls.TLSSocket
     aliveTimer: NodeJS.Timeout | undefined
+    monitorId?: string // CmdWId of the cloud's Mon/Start
     destroyed = false
 
     constructor(device: Thinq1Device, options: { reconnectPeriod?: number } = {}) {
@@ -105,6 +106,8 @@ export class Connection extends TypedEmitter<ConnectionEvents> {
                             })
                         }
 
+                        if (isMonStart(j.Body)) this.monitorId = j.Body.CmdWId
+
                         // Don't forward acks downstream, we acknowledge both ends of the connection ourselves
                         if (!isAck(j.Body)) this.emit('packet', j.Body)
                     }
@@ -129,6 +132,10 @@ export class Connection extends TypedEmitter<ConnectionEvents> {
     }
 
     send(body: MessageBody) {
+        // The cloud ignores a status that doesn't carry the CmdWId of its own Mon/Start. The appliance answers
+        // with the one that rethink made up for the Mon/Start it sent.
+        if (isStatus(body)) body = { ...body, CmdWId: this.monitorId ?? `n-${this.device.deviceId}` }
+
         log('bridge', `${this.device.deviceId} -> ${format(body)}`)
 
         this.writeJSON({
