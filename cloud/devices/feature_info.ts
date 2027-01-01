@@ -47,6 +47,11 @@ export type GatedFieldOptions = {
      * re-sending is not known to be silent.
      */
     resendOnEdges?: boolean
+    /**
+     * With `remember`, stage only explicit requests made while unavailable. Consume each pending
+     * request on the next allowed write. Device reports must never create pending commands.
+     */
+    stageOnce?: boolean
 }
 
 /**
@@ -58,7 +63,13 @@ export class StateGate<T> {
     private prev: { state: T } | undefined
     private readonly gated: Record<string, Requirement<T>> = {}
     // settings to re-send when the state changes, see addField
-    private readonly remembered: { name: string; req: Requirement<T>; onEdges: boolean; value?: string }[] = []
+    private readonly remembered: {
+        name: string
+        req: Requirement<T>
+        onEdges: boolean
+        value?: string
+        reported?: string | number
+    }[] = []
 
     constructor(
         private readonly dev: TLVDevice,
@@ -91,6 +102,16 @@ export class StateGate<T> {
     update() {
         const state = this.read()
         const prev = this.prev
+        // An explicitly staged field may arrive before or after power in the same report.
+        // Match requests only against a fresh value from an allowed state.
+        for (const field of this.remembered) {
+            const reported = field.reported
+            if (reported === undefined) continue
+            field.reported = undefined
+            if (!field.req.allows(state)) continue
+            if (field.value === String(reported)) field.value = undefined
+            this.dev.publishProperty(field.name + '-', reported)
+        }
         if (prev && prev.state === state) return
         this.prev = { state }
 
@@ -120,8 +141,14 @@ export class StateGate<T> {
         req: Requirement<T>,
         opts: GatedFieldOptions = {},
     ) {
-        const memory = { name, req, onEdges: !!opts.resendOnEdges, value: undefined as string | undefined }
-        if (remember) this.remembered.push(memory)
+        const memory = {
+            name,
+            req,
+            onEdges: !!opts.resendOnEdges,
+            value: undefined as string | undefined,
+            reported: undefined as string | number | undefined,
+        }
+        if (remember || opts.stageOnce) this.remembered.push(memory)
         const keep = (val: string) => (typeof remember !== 'function' || remember(val) ? val : undefined)
 
         config['components'][name] = allowExtendedType<ComponentInfo, ComponentInfo & Record<string, unknown>>({
@@ -139,10 +166,14 @@ export class StateGate<T> {
             comp: name,
             read_xform: xform.read_xform,
             write_xform: (val) => {
-                memory.value = keep(val)
+                memory.value = opts.stageOnce && this.met(req) ? undefined : keep(val)
                 return xform.write_xform!(val)
             },
             read_callback: (val) => {
+                if (opts.stageOnce) {
+                    memory.reported = val
+                    return false
+                }
                 if (!this.met(req)) return false
                 memory.value = keep(String(val))
                 return true
