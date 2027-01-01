@@ -40,6 +40,7 @@ export default class Device extends AABBDevice {
     temperatureUnit: TemperatureUnit | undefined
     fridgeDoorOpen = false
     compartment2Open = false
+    statusReportsDoor = false
 
     constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata) {
         super(HA, thinq, false)
@@ -151,18 +152,25 @@ export default class Device extends AABBDevice {
 
         // Once the fridge door is closed, the last compartment 2 state is the freezer's own.
         if (!this.fridgeDoorOpen) this.publishProperty('freezer_door', this.compartment2Open ? 'ON' : 'OFF')
+        if (!this.statusReportsDoor) {
+            this.publishProperty('door', this.fridgeDoorOpen || this.compartment2Open ? 'ON' : 'OFF')
+        }
     }
 
     processStatus(curStatus: Buffer) {
         const s = unpackStatus(curStatus)
         this.setTemperatureUnit(s.tempUnit ? 'C' : 'F')
-        this.publishProperty('door', s.anyDoorOpen === 1 ? 'ON' : 'OFF')
-        // An open aggregate cannot identify a door; closed also recovers a missed close event.
-        if (s.anyDoorOpen !== 1) {
-            this.fridgeDoorOpen = false
-            this.compartment2Open = false
-            this.publishProperty('fridge_door', 'OFF')
-            this.publishProperty('freezer_door', 'OFF')
+        // 1=open, 2=closed. Some fridges always send 0 here, so their Door follows the 10A8 frames instead.
+        this.statusReportsDoor = s.anyDoorOpen !== 0
+        if (this.statusReportsDoor) {
+            this.publishProperty('door', s.anyDoorOpen === 1 ? 'ON' : 'OFF')
+            // An open aggregate cannot identify a door; closed also recovers a missed close event.
+            if (s.anyDoorOpen !== 1) {
+                this.fridgeDoorOpen = false
+                this.compartment2Open = false
+                this.publishProperty('fridge_door', 'OFF')
+                this.publishProperty('freezer_door', 'OFF')
+            }
         }
         this.publishProperty('fridge_setpoint', convertFridgeTemperature(this.temperatureUnit!, s.fridgeSetpoint))
         this.publishProperty('freezer_setpoint', convertFreezerTemperature(this.temperatureUnit!, s.freezerSetpoint))

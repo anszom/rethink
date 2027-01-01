@@ -35,6 +35,8 @@ const IDLE = 'AA0810A800003FBB'
 const DELTA_OPEN = 'AA2810EC02040201000000020100020000000000000204020100000001010002000000000000BCBB'
 const DELTA_CLOSE = 'AA2810EC02040201000000010100020000000000000204020100000002010002000000000000BCBB'
 const INITIAL_CLOSED = buf('AA1710EB02040201000000020100020000000000009FBB')
+// From a 2REB1GLVB1___ whose status always has 0 in the door byte, even with the fridge door open.
+const STATUS_WITHOUT_DOOR = buf('AA1710EB020604010000000001000100010000000099BB')
 
 // [frame, expected [fridge_door, freezer_door, door] after it]
 type DoorStep = [string, [string, string, string]]
@@ -223,6 +225,21 @@ describe(MODEL_ID, () => {
             }
         })
     }
+
+    test('a status without door state leaves the doors to the 10A8 frames', () => {
+        const { ha, thinq } = makeDevice()
+        thinq.emit('data', STATUS_WITHOUT_DOOR)
+        const state = ha.devices[DEVICE_ID].properties
+
+        thinq.emit('data', buf(FRIDGE_OPEN))
+        assert.deepEqual([state.fridge_door, state.door], ['ON', 'ON'])
+
+        thinq.emit('data', STATUS_WITHOUT_DOOR)
+        assert.deepEqual([state.fridge_door, state.door], ['ON', 'ON'])
+
+        thinq.emit('data', buf(FRIDGE_CLOSE))
+        assert.deepEqual([state.fridge_door, state.door], ['OFF', 'OFF'])
+    })
 
     test('HA write to unknown property emits no packet', () => {
         const { thinq, dev } = makeDevice()
