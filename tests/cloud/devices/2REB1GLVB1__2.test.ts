@@ -24,6 +24,73 @@ const FRAME_ECO_OFF = buf('AA2810EC020704010000000201000100010000000002070401000
 const APP_ECO_ON = 'AA2FF017FFFFFFFFFFFFFFFFFFFFFFFF01FFFFFFFFFFFFFFFF000000FFFF00FFFFFFFF00FFFFFFFFFFFFFFFFFFEBBB'
 const APP_ECO_OFF = 'AA2FF017FFFFFFFFFFFFFFFFFFFFFFFF00FFFFFFFFFFFFFFFF000000FFFF00FFFFFFFF00FFFFFFFFFFFFFFFFFFE8BB'
 
+// Door test on a GBB62PZ5CN1, captured through the rethink bridge: every 10A8 frame and 10EC delta in
+// arrival order. 10A8 01 follows the fridge (top) door. 10A8 02 follows the freezer (bottom) door, but on
+// this model it also changes whenever the fridge door moves. 10A8 00 00 arrives every ~5.5 s regardless.
+const FRIDGE_OPEN = 'AA0810A8010139BB'
+const FRIDGE_CLOSE = 'AA0810A801003EBB'
+const FREEZER_OPEN = 'AA0810A8020138BB'
+const FREEZER_CLOSE = 'AA0810A8020039BB'
+const IDLE = 'AA0810A800003FBB'
+const DELTA_OPEN = 'AA2810EC02040201000000020100020000000000000204020100000001010002000000000000BCBB'
+const DELTA_CLOSE = 'AA2810EC02040201000000010100020000000000000204020100000002010002000000000000BCBB'
+const INITIAL_CLOSED = buf('AA1710EB02040201000000020100020000000000009FBB')
+// From a 2REB1GLVB1___ whose status always has 0 in the door byte, even with the fridge door open.
+const STATUS_WITHOUT_DOOR = buf('AA1710EB020604010000000001000100010000000099BB')
+
+// [frame, expected [fridge_door, freezer_door, door] after it]
+type DoorStep = [string, [string, string, string]]
+const DOOR_CAPTURES: Record<string, DoorStep[]> = {
+    'fridge door alone': [
+        [FRIDGE_OPEN, ['ON', 'OFF', 'OFF']],
+        [FREEZER_OPEN, ['ON', 'OFF', 'OFF']],
+        [DELTA_OPEN, ['ON', 'OFF', 'ON']],
+        [IDLE, ['ON', 'OFF', 'ON']],
+        [IDLE, ['ON', 'OFF', 'ON']],
+        [FREEZER_CLOSE, ['ON', 'OFF', 'ON']],
+        [FRIDGE_CLOSE, ['OFF', 'OFF', 'ON']],
+        [IDLE, ['OFF', 'OFF', 'ON']],
+        [DELTA_CLOSE, ['OFF', 'OFF', 'OFF']],
+    ],
+    'freezer door alone': [
+        [FREEZER_OPEN, ['OFF', 'ON', 'OFF']],
+        [DELTA_OPEN, ['OFF', 'ON', 'ON']],
+        [IDLE, ['OFF', 'ON', 'ON']],
+        [FREEZER_CLOSE, ['OFF', 'OFF', 'ON']],
+        [DELTA_CLOSE, ['OFF', 'OFF', 'OFF']],
+    ],
+    // The freezer door closes at the fourth 10A8 02 frame, but while the fridge door is open that frame
+    // looks the same as the ones the fridge door causes, so the freezer reads closed with the fridge door.
+    'both doors, freezer closed first': [
+        [FREEZER_OPEN, ['OFF', 'ON', 'OFF']],
+        [FRIDGE_OPEN, ['ON', 'ON', 'OFF']],
+        [IDLE, ['ON', 'ON', 'OFF']],
+        [DELTA_OPEN, ['ON', 'ON', 'ON']],
+        [FREEZER_CLOSE, ['ON', 'ON', 'ON']],
+        [FREEZER_OPEN, ['ON', 'ON', 'ON']],
+        [IDLE, ['ON', 'ON', 'ON']],
+        [FREEZER_CLOSE, ['ON', 'ON', 'ON']],
+        [FREEZER_OPEN, ['ON', 'ON', 'ON']],
+        [FRIDGE_CLOSE, ['OFF', 'ON', 'ON']],
+        [FREEZER_CLOSE, ['OFF', 'OFF', 'ON']],
+        [DELTA_CLOSE, ['OFF', 'OFF', 'OFF']],
+    ],
+    'both doors, fridge closed first': [
+        [FREEZER_OPEN, ['OFF', 'ON', 'OFF']],
+        [DELTA_OPEN, ['OFF', 'ON', 'ON']],
+        [FRIDGE_OPEN, ['ON', 'ON', 'ON']],
+        [FREEZER_CLOSE, ['ON', 'ON', 'ON']],
+        [FREEZER_OPEN, ['ON', 'ON', 'ON']],
+        [IDLE, ['ON', 'ON', 'ON']],
+        [FREEZER_CLOSE, ['ON', 'ON', 'ON']],
+        [FREEZER_OPEN, ['ON', 'ON', 'ON']],
+        [IDLE, ['ON', 'ON', 'ON']],
+        [FRIDGE_CLOSE, ['OFF', 'ON', 'ON']],
+        [FREEZER_CLOSE, ['OFF', 'OFF', 'ON']],
+        [DELTA_CLOSE, ['OFF', 'OFF', 'OFF']],
+    ],
+}
+
 function makeDevice() {
     const ha = new MockHAConnection()
     const thinq = new MockThinq2Device(DEVICE_ID, META)
@@ -144,6 +211,34 @@ describe(MODEL_ID, () => {
         assert.equal(hex(thinq.outbox[0]), APP_ECO_ON)
         dev.setProperty('eco_friendly', 'OFF')
         assert.equal(hex(thinq.outbox[1]), APP_ECO_OFF)
+    })
+
+    for (const [name, steps] of Object.entries(DOOR_CAPTURES)) {
+        test(`10A8 door frames, ${name}`, () => {
+            const { ha, thinq } = makeDevice()
+            thinq.emit('data', INITIAL_CLOSED)
+            const state = ha.devices[DEVICE_ID].properties
+            assert.deepEqual([state.fridge_door, state.freezer_door, state.door], ['OFF', 'OFF', 'OFF'])
+            for (const [index, [frame, expected]] of steps.entries()) {
+                thinq.emit('data', buf(frame))
+                assert.deepEqual([state.fridge_door, state.freezer_door, state.door], expected, `frame ${index}`)
+            }
+        })
+    }
+
+    test('a status without door state leaves the doors to the 10A8 frames', () => {
+        const { ha, thinq } = makeDevice()
+        thinq.emit('data', STATUS_WITHOUT_DOOR)
+        const state = ha.devices[DEVICE_ID].properties
+
+        thinq.emit('data', buf(FRIDGE_OPEN))
+        assert.deepEqual([state.fridge_door, state.door], ['ON', 'ON'])
+
+        thinq.emit('data', STATUS_WITHOUT_DOOR)
+        assert.deepEqual([state.fridge_door, state.door], ['ON', 'ON'])
+
+        thinq.emit('data', buf(FRIDGE_CLOSE))
+        assert.deepEqual([state.fridge_door, state.door], ['OFF', 'OFF'])
     })
 
     test('HA write to unknown property emits no packet', () => {
