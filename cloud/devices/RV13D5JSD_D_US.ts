@@ -16,11 +16,34 @@ import { STATES, DRY_LEVELS, TEMPERATURES, ERRORS } from './dryer_common'
 // includes two complete Normal cycles, a full physical dial walk, and isolated option toggles. The
 // Downloaded dial position contains a user-selected course and therefore reports that underlying
 // course code; with the factory default download installed, it correctly reported Normal (0x03).
+//
+// The same modelId is also sold as the DLGX4501B gas dryer, which never sends 0xEC/0xEB: it reports
+// only 0x72 (heartbeat: 0xC9 running, 0xC8 stopped) and 0xE2 (end-of-cycle summary, same record
+// layout as 0xEC but with an [hour][minute] pair at rec[3..4]). 0xE2 is ignored once a live status
+// record has been seen, since the electric unit repeats stale values there.
 
 const STATUS_LENGTH = 29
 
 // Family-wide read-only status request. These dryers otherwise report only when something changes.
 const STATUS_REQUEST = 'F0ED1121010000001800'
+
+// Frames the gas variant sends instead of status records.
+const HEARTBEAT_FRAME = 0x72
+const HEARTBEAT_STATE_OFFSET = 3
+const HEARTBEAT_RUNNING = 0xc9
+
+const SUMMARY_FRAME = 0xe2
+const SUMMARY_LENGTH = 31
+const SUMMARY_RECORD_OFFSET = 2
+// Offsets relative to SUMMARY_RECORD_OFFSET, matching the live record layout below.
+const SUMMARY_TIME_HOUR = 3
+const SUMMARY_TIME_MIN = 4
+const SUMMARY_CYCLE = 7
+const SUMMARY_DRY_LEVEL = 9
+const SUMMARY_TEMP = 10
+const SUMMARY_TIME_DRY_STEP = 11
+const SUMMARY_OPTIONS = 16
+const SUMMARY_FLAGS = 17
 
 // Offsets are relative to the record's 0x1b marker.
 const PHASE_OFFSET = 1
@@ -79,6 +102,9 @@ const SIGNAL = Enum.of({
 })
 
 export default class Device extends AABBDevice {
+    // Set once the live 0xEC/0xEB path is used, which disables 0xE2 (see the header comment).
+    private sawStatusRecord = false
+
     constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata) {
         super(HA, thinq, true)
         this.setConfig(
@@ -276,11 +302,49 @@ export default class Device extends AABBDevice {
     }
 
     processAABB(buf: Buffer) {
-        this.processCommonStatus(buf, 0x30, STATUS_LENGTH, this.processStatus)
-        // 0xE2 is an idle snapshot containing stale in-cycle values after completion, so it is ignored.
+        if (this.processCommonStatus(buf, 0x30, STATUS_LENGTH, this.processStatus)) return
+        if (buf[0] !== 0x30) return
+
+        if (buf[1] === HEARTBEAT_FRAME && buf.length > HEARTBEAT_STATE_OFFSET) {
+            this.processHeartbeat(buf)
+        } else if (buf[1] === SUMMARY_FRAME && buf.length === SUMMARY_LENGTH && !this.sawStatusRecord) {
+            this.processSummary(buf.subarray(SUMMARY_RECORD_OFFSET))
+        }
+    }
+
+    // 0x72 heartbeat, the only live signal the gas variant sends.
+    private processHeartbeat(buf: Buffer) {
+        const running = buf[HEARTBEAT_STATE_OFFSET] === HEARTBEAT_RUNNING
+        this.publishProperty('power', running ? 'ON' : 'OFF')
+        this.publishProperty('status', running ? 'Drying' : 'Off')
+        if (running) this.publishProperty('dry_completed', 'OFF')
+    }
+
+    // 0xE2 end-of-cycle summary: the settings of the cycle that just finished. Phase is not
+    // published — it still reads Drying in the summary while the heartbeat already says Off.
+    private processSummary(rec: Buffer) {
+        this.publishProperty('course', COURSE.map(rec[SUMMARY_CYCLE]))
+        this.publishProperty('initial_time', rec[SUMMARY_TIME_HOUR] * 60 + rec[SUMMARY_TIME_MIN])
+        this.publishProperty('remaining_time', 0)
+        this.publishProperty('dry_level', DRY_LEVELS.map(rec[SUMMARY_DRY_LEVEL]))
+        this.publishProperty('temp', TEMPERATURES.map(rec[SUMMARY_TEMP]))
+
+        const timeDryStep = rec[SUMMARY_TIME_DRY_STEP]
+        this.publishProperty('time_dry_setting', timeDryStep ? 10 + timeDryStep * 10 : 0)
+
+        const options = rec[SUMMARY_OPTIONS]
+        this.publishProperty('reduce_static', (options & FLAG_REDUCE_STATIC) !== 0 ? 'ON' : 'OFF')
+        this.publishProperty('wrinkle_care', (options & FLAG_WRINKLE_CARE) !== 0 ? 'ON' : 'OFF')
+
+        const flags = rec[SUMMARY_FLAGS]
+        this.publishProperty('energy_saver', (flags & OPT2_ENERGY_SAVER) !== 0 ? 'ON' : 'OFF')
+        this.publishProperty('turbo_steam', (flags & OPT2_TURBO_STEAM) !== 0 ? 'ON' : 'OFF')
+
+        this.publishProperty('dry_completed', 'ON')
     }
 
     private processStatus(status: Buffer) {
+        this.sawStatusRecord = true
         const rec = status.subarray(1)
         if (rec[0] !== 0x1b) return
 

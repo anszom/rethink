@@ -278,10 +278,185 @@ describe('RV13D5JSD_D_US', () => {
     })
 
     test('unrelated and truncated frames are ignored', () => {
-        for (const junk of ['AA09307200C80048BB', 'AA0A30EC001B010029BB', '001122']) {
+        // 0x72 is decoded now: the gas variant of this model reports only heartbeat and summary.
+        for (const junk of ['AA0A30EC001B010029BB', '001122']) {
             const { ha, thinq } = makeDevice()
             thinq.emit('data', buf(junk))
             assert.deepEqual(ha.devices[DEVICE_ID].properties, {})
         }
+    })
+})
+
+// ── Gas variant (DLGX4501B) ────────────────────────────────────────────────────
+// Real captures from the gas unit: 0x72 heartbeat and 0xE2 end-of-cycle summaries.
+
+const GAS_HB_RUNNING = buf('AA09307200C9004BBB')
+const GAS_HB_STOPPED = buf('AA09307200C80048BB')
+const GAS_HB_TRANSIENT_ZERO = buf('AA09307200000000BB')
+const GAS_HB_WRONG_CLASS = buf('AA09207200C9004BBB')
+
+// Normal, 1:03, Normal dry level, Med High, Energy Saver on (panel photo).
+const GAS_E2_END_OF_CYCLE = buf('AA2330E2031B320103010303000304000000000000AB0001870100000072000000B2BB')
+const GAS_E2_TOWELS = buf('AA2330E2031B320037003702000304000000000000A90000B701000000720000002CBB')
+const GAS_E2_BEDDING = buf('AA2330E2031B320105010507000503000000000000A900000F010000007200000020BB')
+const GAS_E2_NORMAL_ENERGY_SAVER_OFF = buf('AA2330E2031B3200290029030003040000000000002904009D01000000720000009DBB')
+const GAS_E2_HEAVY_DUTY_HIGH = buf('AA2330E2031B3200360036010003050000000000002D0000EC010000007200000065BB')
+const GAS_E2_TOWELS_DAMP = buf('AA2330E2031B32003100310200010400000000000029000012010000007200000013BB')
+const GAS_E2_DELICATES_LESS = buf('AA2330E2031B32000F000F050002020000000000002900000E010000007200000055BB')
+const GAS_E2_SMALL_LOAD_WRINKLE_CARE = buf('AA2330E2031B32002300230900040500000000001029000013010000007200000013BB')
+const GAS_E2_SPORTSWEAR_REDUCE_STATIC = buf('AA2330E2031B32001900190B0003030000000000022900002401000005720000006CBB')
+const GAS_E2_PERM_PRESS = buf('AA2330E2031B32002000200400030300000000000029000017010000007200000079BB')
+const GAS_E2_ANTIBACTERIAL = buf('AA2330E2031B32010A010A0800050500000000000029000014010000007200000052BB')
+const GAS_E2_STEAM_SANITARY = buf('AA2330E2031B32001F001F16000005000000000000290000A3010000007200000092BB')
+const GAS_E2_AIR_DRY = buf('AA2330E2031B32001E001E110000000000000000002900007A0100000072000000C7BB')
+const GAS_E2_MANUAL_TIME_DRY_ULTRA_LOW = buf('AA2330E2031B320028002812000001030000000000290000A3010000007200000081BB')
+const GAS_E2_TIME_DRY_20 = buf('AA2330E2031B32001400141200000501000000000028000052010000007200000009BB')
+const GAS_E2_TIME_DRY_40 = buf('AA2330E2031B320028002812000001030000000000290000A3010000007200000081BB')
+const GAS_E2_SPEED_DRY = buf('AA2330E2031B3200190019100000050000000000002900006601000000720000002DBB')
+const GAS_E2_STEAM_CYCLE = buf('AA2330E2031B32000A000A15000004000000000000A90000420100000272000000E9BB')
+
+describe(`${MODEL_ID} gas variant`, () => {
+    test('0x72 heartbeat drives power and status', () => {
+        const { ha, thinq } = makeDevice()
+        const props = () => ha.devices[DEVICE_ID].properties
+
+        thinq.emit('data', GAS_HB_RUNNING)
+        assert.equal(props().power, 'ON')
+        assert.equal(props().status, 'Drying')
+
+        thinq.emit('data', GAS_HB_STOPPED)
+        assert.equal(props().power, 'OFF')
+        assert.equal(props().status, 'Off')
+    })
+
+    test('0x72 transient 0x00 value is treated as not running (real capture)', () => {
+        const { ha, thinq } = makeDevice()
+        thinq.emit('data', GAS_HB_RUNNING)
+        assert.equal(ha.devices[DEVICE_ID].properties.power, 'ON')
+
+        thinq.emit('data', GAS_HB_TRANSIENT_ZERO)
+        assert.equal(ha.devices[DEVICE_ID].properties.power, 'OFF')
+    })
+
+    test('a heartbeat from the washer class byte is ignored', () => {
+        const { ha, thinq } = makeDevice()
+        thinq.emit('data', GAS_HB_WRONG_CLASS)
+        assert.equal(ha.devices[DEVICE_ID].properties.power, undefined)
+    })
+
+    test('0xE2 summary fills the last cycle settings (real captures)', () => {
+        const props = feed([GAS_E2_END_OF_CYCLE])
+        assert.equal(props.course, 'Normal')
+        assert.equal(props.initial_time, 63)
+        assert.equal(props.remaining_time, 0)
+        assert.equal(props.temp, 'Mid High')
+        assert.equal(props.dry_level, 'Normal')
+        assert.equal(props.energy_saver, 'ON')
+        assert.equal(props.dry_completed, 'ON')
+
+        const towels = feed([GAS_E2_TOWELS])
+        assert.equal(towels.course, 'Towels')
+        assert.equal(towels.initial_time, 55)
+        assert.equal(towels.temp, 'Mid High')
+        assert.equal(towels.dry_level, 'Normal')
+
+        const bedding = feed([GAS_E2_BEDDING])
+        assert.equal(bedding.course, 'Bedding')
+        assert.equal(bedding.initial_time, 65)
+        assert.equal(bedding.temp, 'Medium')
+        assert.equal(bedding.dry_level, 'Very')
+        assert.equal(bedding.energy_saver, 'OFF')
+
+        const heavy = feed([GAS_E2_HEAVY_DUTY_HIGH])
+        assert.equal(heavy.course, 'Heavy Duty')
+        assert.equal(heavy.initial_time, 54)
+        assert.equal(heavy.temp, 'High')
+        assert.equal(heavy.turbo_steam, 'ON')
+        assert.equal(heavy.energy_saver, 'OFF')
+
+        const delicates = feed([GAS_E2_DELICATES_LESS])
+        assert.equal(delicates.course, 'Delicates')
+        assert.equal(delicates.initial_time, 15)
+        assert.equal(delicates.dry_level, 'Less')
+        assert.equal(delicates.temp, 'Low')
+
+        const smallLoad = feed([GAS_E2_SMALL_LOAD_WRINKLE_CARE])
+        assert.equal(smallLoad.course, 'Small Load')
+        assert.equal(smallLoad.dry_level, 'More')
+        assert.equal(smallLoad.temp, 'High')
+        assert.equal(smallLoad.wrinkle_care, 'ON')
+        assert.equal(smallLoad.reduce_static, 'OFF')
+        assert.equal(smallLoad.turbo_steam, 'OFF')
+
+        const sportswear = feed([GAS_E2_SPORTSWEAR_REDUCE_STATIC])
+        assert.equal(sportswear.course, 'Sportswear')
+        assert.equal(sportswear.reduce_static, 'ON')
+        assert.equal(sportswear.wrinkle_care, 'OFF')
+
+        const permPress = feed([GAS_E2_PERM_PRESS])
+        assert.equal(permPress.course, 'Perm Press')
+        assert.equal(permPress.initial_time, 32)
+
+        const antibacterial = feed([GAS_E2_ANTIBACTERIAL])
+        assert.equal(antibacterial.course, 'Antibacterial')
+        assert.equal(antibacterial.initial_time, 70)
+        assert.equal(antibacterial.dry_level, 'Very')
+        assert.equal(antibacterial.temp, 'High')
+
+        const steamSanitary = feed([GAS_E2_STEAM_SANITARY])
+        assert.equal(steamSanitary.course, 'Steam Sanitary')
+        assert.equal(steamSanitary.dry_level, 'Not selected')
+        assert.equal(steamSanitary.temp, 'High')
+
+        const airDry = feed([GAS_E2_AIR_DRY])
+        assert.equal(airDry.course, 'Air Dry')
+        assert.equal(airDry.dry_level, 'Not selected')
+        assert.equal(airDry.temp, 'Not selected')
+
+        const steamCycle = feed([GAS_E2_STEAM_CYCLE])
+        assert.equal(steamCycle.course, 'Steam Fresh')
+        assert.equal(steamCycle.initial_time, 10)
+
+        const towelsDamp = feed([GAS_E2_TOWELS_DAMP])
+        assert.equal(towelsDamp.course, 'Towels')
+        assert.equal(towelsDamp.dry_level, 'Damp')
+        assert.equal(towelsDamp.energy_saver, 'OFF')
+
+        const manual = feed([GAS_E2_MANUAL_TIME_DRY_ULTRA_LOW])
+        assert.equal(manual.course, 'Time Dry')
+        assert.equal(manual.time_dry_setting, 40)
+        assert.equal(manual.temp, 'Ultra Low')
+
+        const timeDry20 = feed([GAS_E2_TIME_DRY_20])
+        assert.equal(timeDry20.initial_time, 20)
+        assert.equal(timeDry20.time_dry_setting, 20)
+        assert.equal(timeDry20.temp, 'High')
+
+        const timeDry40 = feed([GAS_E2_TIME_DRY_40])
+        assert.equal(timeDry40.time_dry_setting, 40)
+        assert.equal(timeDry40.temp, 'Ultra Low')
+
+        const speedDry = feed([GAS_E2_SPEED_DRY])
+        assert.equal(speedDry.course, 'Speed Dry')
+        assert.equal(speedDry.initial_time, 25)
+        assert.equal(speedDry.dry_level, 'Not selected')
+        assert.equal(speedDry.temp, 'High')
+    })
+
+    test('summary does not publish power or status', () => {
+        const props = feed([GAS_E2_END_OF_CYCLE])
+        assert.equal(props.power, undefined)
+        assert.equal(props.status, undefined)
+    })
+
+    test('0xE2 is ignored once a live status record has been seen', () => {
+        const { ha, thinq } = makeDevice()
+        thinq.emit('data', NORMAL)
+        assert.equal(ha.devices[DEVICE_ID].properties.course, 'Normal')
+
+        thinq.emit('data', GAS_E2_BEDDING)
+        // The electric unit repeats stale values in 0xE2; the live record stays authoritative.
+        assert.equal(ha.devices[DEVICE_ID].properties.course, 'Normal')
+        assert.equal(ha.devices[DEVICE_ID].properties.initial_time, 57)
     })
 })
