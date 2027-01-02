@@ -94,7 +94,19 @@ const FREEZER_C = new Map([
 
 function inverseLookup(table: Map<number, number>, value: number): number | undefined {
     for (const [raw, v] of table) if (v === value) return raw
-    return undefined
+    // HA converts between unit systems, so a °C round-trip can arrive as e.g. 39.99
+    // for a table of whole °F values. Take the nearest table entry, but only within
+    // half a step so genuinely out-of-range values are still refused.
+    let best: number | undefined
+    let bestDist = 0.51
+    for (const [raw, v] of table) {
+        const dist = Math.abs(v - value)
+        if (dist < bestDist) {
+            best = raw
+            bestDist = dist
+        }
+    }
+    return best
 }
 
 function range(table: Map<number, number>, unit: TemperatureUnit) {

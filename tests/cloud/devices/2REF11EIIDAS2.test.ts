@@ -43,6 +43,9 @@ const CLOUD_CMD_START_QUERY = buf('AA0EF0ED1211010000010400EBBB')
 const CLOUD_CMD_FRIDGE_41F = buf(
     'AA2FF017FF03FFFFFFFFFFFF00FFFFFFFFFFFFFFFFFFFFFFFF000000FFFF00FFFFFFFF00FFFFFFFFFFFFFFFFFF94BB',
 )
+const CLOUD_CMD_FRIDGE_40F = buf(
+    'AA2FF017FF04FFFFFFFFFFFF00FFFFFFFFFFFFFFFFFFFFFFFF000000FFFF00FFFFFFFF00FFFFFFFFFFFFFFFFFF97BB',
+)
 const CLOUD_CMD_FREEZER_M3F = buf(
     'AA2FF017FFFF09FFFFFFFFFF00FFFFFFFFFFFFFFFFFFFFFFFF000000FFFF00FFFFFFFF00FFFFFFFFFFFFFFFFFF92BB',
 )
@@ -221,6 +224,17 @@ describe(MODEL_ID, () => {
             hex(CLOUD_CMD_GRID_OFF),
             hex(CLOUD_CMD_GRID_SEASONAL),
         ])
+    })
+
+    test('unit-converted setpoints snap to the nearest table value', () => {
+        const { thinq, dev } = makeDevice()
+        thinq.emit('data', SAMPLE_DOOR_CLOSED) // learns Fahrenheit
+        thinq.resetRecorder()
+
+        // HA publishes 39.99 degF when the user picks 4.44 degC for the 40 degF step.
+        dev.setProperty('fridge_setpoint', '39.99')
+        assert.equal(thinq.outbox.length, 1)
+        assert.equal(hex(thinq.outbox[0]), hex(CLOUD_CMD_FRIDGE_40F))
     })
 
     test('unknown properties and out-of-range setpoints send nothing', () => {
