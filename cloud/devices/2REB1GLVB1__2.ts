@@ -29,13 +29,27 @@ const APP_COMMAND_FIXED: Record<number, number> = {
 const APP_COMMAND_LENGTH = 41
 const ECO_FRIENDLY = 12
 
+// 10A8 <compartment> <0=closed 1=open>, as on 2RES1VE61PFA2. Compartment 1 is the fridge door. Compartment 2
+// is the freezer door, but on this model it also changes whenever the fridge door moves, so it identifies the
+// freezer only while the fridge door is closed. Compartment 0 arrives every few seconds and carries nothing.
+const FRIDGE_COMPARTMENT = 1
+const FREEZER_COMPARTMENT = 2
+// Models aliased to this handler that never send compartment 2 frames. Opening the freezer of a GBB92MCAXP
+// (2REB1GLVB1___) sends nothing, so the entity is left out there rather than always reading closed.
+const NO_FREEZER_DOOR_MODELS = new Set(['2REB1GLVB1___'])
+
 export default class Device extends AABBDevice {
     readonly deviceConfig: DeviceDiscovery
+    private readonly hasFreezerDoor: boolean
     temperatureUnit: TemperatureUnit | undefined
+    fridgeDoorOpen = false
+    compartment2Open = false
+    statusReportsDoor = false
 
     constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata) {
         super(HA, thinq, false)
         this.deviceConfig = HADevice.config(meta, { name: 'LG Fridge' })
+        this.hasFreezerDoor = !NO_FREEZER_DOOR_MODELS.has(meta.modelId)
 
         // HomeAssistant configuration will be ready once we find out the temperature unit
     }
@@ -90,6 +104,24 @@ export default class Device extends AABBDevice {
                         state_topic: '$this/door',
                         name: 'Door',
                     },
+                    fridge_door: {
+                        platform: 'binary_sensor',
+                        device_class: 'door',
+                        unique_id: '$deviceid-fridge_door',
+                        state_topic: '$this/fridge_door',
+                        name: 'Fridge door',
+                    },
+                    ...(this.hasFreezerDoor
+                        ? {
+                              freezer_door: {
+                                  platform: 'binary_sensor',
+                                  device_class: 'door',
+                                  unique_id: '$deviceid-freezer_door',
+                                  state_topic: '$this/freezer_door',
+                                  name: 'Freezer door',
+                              },
+                          }
+                        : {}),
                     eco_friendly: {
                         platform: 'switch',
                         unique_id: '$deviceid-eco_friendly',
@@ -108,13 +140,48 @@ export default class Device extends AABBDevice {
     }
 
     processAABB(buf: Buffer) {
+        if (buf.length === 4 && buf[0] === 0x10 && buf[1] === 0xa8) {
+            this.processDoor(buf[2], buf[3])
+            return
+        }
         this.processCommonStatus(buf, 0x10, STATUS_LENGTH, this.processStatus)
+    }
+
+    processDoor(compartment: number, state: number) {
+        if (state !== 0 && state !== 1) return
+
+        if (compartment === FRIDGE_COMPARTMENT) {
+            this.fridgeDoorOpen = state === 1
+            this.publishProperty('fridge_door', this.fridgeDoorOpen ? 'ON' : 'OFF')
+        } else if (compartment === FREEZER_COMPARTMENT) {
+            this.compartment2Open = state === 1
+        } else {
+            return
+        }
+
+        // Once the fridge door is closed, the last compartment 2 state is the freezer's own.
+        if (this.hasFreezerDoor && !this.fridgeDoorOpen)
+            this.publishProperty('freezer_door', this.compartment2Open ? 'ON' : 'OFF')
+        if (!this.statusReportsDoor) {
+            this.publishProperty('door', this.fridgeDoorOpen || this.compartment2Open ? 'ON' : 'OFF')
+        }
     }
 
     processStatus(curStatus: Buffer) {
         const s = unpackStatus(curStatus)
         this.setTemperatureUnit(s.tempUnit ? 'C' : 'F')
-        this.publishProperty('door', s.anyDoorOpen === 1 ? 'ON' : 'OFF')
+        // 1=open, 2=closed. Some fridges always send 0 here, so their Door follows the 10A8 frames instead.
+        this.statusReportsDoor = s.anyDoorOpen !== 0
+        if (this.statusReportsDoor) {
+            this.publishProperty('door', s.anyDoorOpen === 1 ? 'ON' : 'OFF')
+            // An open aggregate cannot identify a door; closed also recovers a missed close event.
+            if (s.anyDoorOpen !== 1) {
+                this.fridgeDoorOpen = false
+                this.compartment2Open = false
+                this.publishProperty('fridge_door', 'OFF')
+                if (this.hasFreezerDoor) this.publishProperty('freezer_door', 'OFF')
+            }
+        }
         this.publishProperty('fridge_setpoint', convertFridgeTemperature(this.temperatureUnit!, s.fridgeSetpoint))
         this.publishProperty('freezer_setpoint', convertFreezerTemperature(this.temperatureUnit!, s.freezerSetpoint))
         this.publishProperty('express_cool', s.expressCool === 1 ? 'ON' : 'OFF')
