@@ -91,10 +91,10 @@ const DOOR_CAPTURES: Record<string, DoorStep[]> = {
     ],
 }
 
-function makeDevice() {
+function makeDevice(meta = META) {
     const ha = new MockHAConnection()
-    const thinq = new MockThinq2Device(DEVICE_ID, META)
-    const dev = new DUT(ha.asConnection(), thinq, META)
+    const thinq = new MockThinq2Device(DEVICE_ID, meta)
+    const dev = new DUT(ha.asConnection(), thinq, meta)
     return { ha, thinq, dev }
 }
 
@@ -240,6 +240,32 @@ describe(MODEL_ID, () => {
         thinq.emit('data', buf(FRIDGE_CLOSE))
         assert.deepEqual([state.fridge_door, state.door], ['OFF', 'OFF'])
     })
+
+    // 2REB1GLVB1___ never sends compartment 2. The door byte works on a GW-B509NLDF (issue #313) and is always
+    // 0 on a GBB92MCAXP; both captures are [initial status, door open, door close].
+    const ALIAS_CAPTURES = {
+        'GW-B509NLDF': [
+            ['AA1710EB02040301000000020100010000000000009FBB'],
+            [FRIDGE_OPEN, 'AA2810EC02040301000000020100010000000000000204030100000001010001000000000000BCBB', IDLE],
+            [FRIDGE_CLOSE, 'AA2810EC02040301000000010100010000000000000204030100000002010001000000000000BCBB', IDLE],
+        ],
+        GBB92MCAXP: [['AA1710EB02060401000000000100010000000000009EBB'], [FRIDGE_OPEN, IDLE], [FRIDGE_CLOSE, IDLE]],
+    }
+    for (const [name, [initial, open, close]] of Object.entries(ALIAS_CAPTURES)) {
+        test(`2REB1GLVB1___ follows the fridge door without a freezer door, ${name}`, () => {
+            const { ha, thinq } = makeDevice({ ...META, modelId: '2REB1GLVB1___', modelName: '2REB1GLVB1___' })
+            const feed = (frames: string[]) => frames.forEach((frame) => thinq.emit('data', buf(frame)))
+            feed(initial)
+            const { config, properties } = ha.devices[DEVICE_ID]
+            feed(open)
+            assert.deepEqual([properties.fridge_door, properties.door], ['ON', 'ON'])
+            feed(close)
+            assert.deepEqual([properties.fridge_door, properties.door], ['OFF', 'OFF'])
+
+            assert.ok(!('freezer_door' in (config!.components as object)))
+            assert.ok(!('freezer_door' in properties))
+        })
+    }
 
     test('HA write to unknown property emits no packet', () => {
         const { thinq, dev } = makeDevice()

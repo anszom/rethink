@@ -34,9 +34,13 @@ const ECO_FRIENDLY = 12
 // freezer only while the fridge door is closed. Compartment 0 arrives every few seconds and carries nothing.
 const FRIDGE_COMPARTMENT = 1
 const FREEZER_COMPARTMENT = 2
+// Models aliased to this handler that never send compartment 2 frames. Opening the freezer of a GBB92MCAXP
+// (2REB1GLVB1___) sends nothing, so the entity is left out there rather than always reading closed.
+const NO_FREEZER_DOOR_MODELS = new Set(['2REB1GLVB1___'])
 
 export default class Device extends AABBDevice {
     readonly deviceConfig: DeviceDiscovery
+    private readonly hasFreezerDoor: boolean
     temperatureUnit: TemperatureUnit | undefined
     fridgeDoorOpen = false
     compartment2Open = false
@@ -45,6 +49,7 @@ export default class Device extends AABBDevice {
     constructor(HA: Connection, thinq: Thinq2Device, meta: Metadata) {
         super(HA, thinq, false)
         this.deviceConfig = HADevice.config(meta, { name: 'LG Fridge' })
+        this.hasFreezerDoor = !NO_FREEZER_DOOR_MODELS.has(meta.modelId)
 
         // HomeAssistant configuration will be ready once we find out the temperature unit
     }
@@ -106,13 +111,17 @@ export default class Device extends AABBDevice {
                         state_topic: '$this/fridge_door',
                         name: 'Fridge door',
                     },
-                    freezer_door: {
-                        platform: 'binary_sensor',
-                        device_class: 'door',
-                        unique_id: '$deviceid-freezer_door',
-                        state_topic: '$this/freezer_door',
-                        name: 'Freezer door',
-                    },
+                    ...(this.hasFreezerDoor
+                        ? {
+                              freezer_door: {
+                                  platform: 'binary_sensor',
+                                  device_class: 'door',
+                                  unique_id: '$deviceid-freezer_door',
+                                  state_topic: '$this/freezer_door',
+                                  name: 'Freezer door',
+                              },
+                          }
+                        : {}),
                     eco_friendly: {
                         platform: 'switch',
                         unique_id: '$deviceid-eco_friendly',
@@ -151,7 +160,8 @@ export default class Device extends AABBDevice {
         }
 
         // Once the fridge door is closed, the last compartment 2 state is the freezer's own.
-        if (!this.fridgeDoorOpen) this.publishProperty('freezer_door', this.compartment2Open ? 'ON' : 'OFF')
+        if (this.hasFreezerDoor && !this.fridgeDoorOpen)
+            this.publishProperty('freezer_door', this.compartment2Open ? 'ON' : 'OFF')
         if (!this.statusReportsDoor) {
             this.publishProperty('door', this.fridgeDoorOpen || this.compartment2Open ? 'ON' : 'OFF')
         }
@@ -169,7 +179,7 @@ export default class Device extends AABBDevice {
                 this.fridgeDoorOpen = false
                 this.compartment2Open = false
                 this.publishProperty('fridge_door', 'OFF')
-                this.publishProperty('freezer_door', 'OFF')
+                if (this.hasFreezerDoor) this.publishProperty('freezer_door', 'OFF')
             }
         }
         this.publishProperty('fridge_setpoint', convertFridgeTemperature(this.temperatureUnit!, s.fridgeSetpoint))
