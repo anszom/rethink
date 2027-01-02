@@ -18,6 +18,7 @@ import Dev_2REF11EII__M2 from './devices/2REF11EII__M2'
 import Dev_2REF12EII_P_2 from './devices/2REF12EII_P_2'
 import Dev_2RES1VE61NFA2 from './devices/2RES1VE61NFA2'
 import Dev_2RES1VE61PFA2 from './devices/2RES1VE61PFA2'
+import Dev_2RES2VE61PFB2 from './devices/2RES2VE61PFB2'
 import Dev_2REB1GLVB1__2 from './devices/2REB1GLVB1__2'
 import Dev_2REBGLUB_2P__ from './devices/2REBGLUB_2P__'
 import Dev_2RES1VE600FWC from './devices/2RES1VE600FWC'
@@ -100,6 +101,7 @@ const t2deviceTypes: Record<string, T2Factory> = {
     '2REF12EII_P_2': Dev_2REF12EII_P_2, // LG GF-L570PL (AU) / GML844PZKZ (EU) French door refrigerator
     '2RES1VE61NFA2': Dev_2RES1VE61NFA2,
     '2RES1VE61PFA2': Dev_2RES1VE61PFA2,
+    '2RES2VE61PFB2': Dev_2RES2VE61PFB2,
     '2REB1GLVB1__2': Dev_2REB1GLVB1__2,
     '2REBGLUB_2P__': Dev_2REBGLUB_2P__, // LG GBBSJ2CCEP bottom-freezer (EU), BK7234 modem
     '2RES1VE600FWC': Dev_2RES1VE600FWC,
